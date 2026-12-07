@@ -135,7 +135,7 @@ jobs:
           name: java-gem
 
       - name: Exchange the OIDC token for RubyGems credentials
-        uses: rubygems/configure-rubygems-credentials@dc5a8d8553e6ee01fc26761a49e99e733d17954a # v2.1.0
+        uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
 
       # Gem first: a tag and release with no gem behind them would advertise a
       # version `gem install` cannot serve. Two artifacts: the C-extension gem
