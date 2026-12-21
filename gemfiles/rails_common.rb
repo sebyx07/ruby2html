@@ -8,7 +8,9 @@ gem 'tzinfo-data', platforms: %i[windows jruby]
 gem 'htmlbeautifier'
 # view_component 4.16+ calls Ractor.make_shareable at boot, and JRuby has no Ractor.
 gem 'view_component', '>= 3.13', *('< 4.16' if RUBY_ENGINE == 'jruby')
-gem 'phlex-rails', '>= 1.2'
+# phlex-rails 3 needs Rails 8, and the JRuby job runs an older line: there Bundler fails to resolve
+# (blaming the JDBC adapter) instead of falling back to 2.x.
+gem 'phlex-rails', '>= 1.2', *('< 3' if RUBY_ENGINE == 'jruby')
 gem 'slim-rails', '>= 3.6'
 gem 'rake-compiler', '~> 1.2', require: false
 
