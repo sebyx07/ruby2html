@@ -46,10 +46,11 @@ module Ruby2html
       private
         def ruby_files(directory)
           files = []
-          root = File.join(directory, '') # with the slash, a symbolic link is followed
-          Find.find(root) do |path|
+          # Find doesn't follow symbolic links, so it starts below +directory+, which may be one.
+          entries = Dir.children(directory, encoding: Encoding::UTF_8).sort.map { |name| File.join(directory, name) }
+          Find.find(*entries) do |path|
             name = File.basename(path)
-            if path != root && (name.start_with?('.') || SKIPPED_DIRECTORIES.include?(name))
+            if name.start_with?('.') || SKIPPED_DIRECTORIES.include?(name)
               Find.prune
             elsif name.end_with?('.rb') && File.file?(path)
               files << path.delete_prefix('./')

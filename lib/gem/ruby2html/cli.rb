@@ -105,8 +105,11 @@ module Ruby2html
       def html_of(path)
         source, name = path == '-' ? [@stdin.read, 'stdin'] : [File.read(path, encoding: Encoding::UTF_8), path]
         evaluate([source, name])
-      rescue SystemCallError, SyntaxError => e
-        raise Failure, e.message.sub(C_FUNCTION, '')
+      rescue SystemCallError => e
+        message = e.message.sub(C_FUNCTION, '')
+        raise Failure, message.include?(path) ? message : "#{message} - #{path}" # TruffleRuby leaves it out
+      rescue SyntaxError => e
+        raise Failure, e.message
       rescue StandardError, NotImplementedError, LoadError => e
         line = e.backtrace_locations&.find { |location| location.path == name }&.lineno
         raise Failure, "#{name}#{":#{line}" if line}: #{e.message} (#{e.class})"
