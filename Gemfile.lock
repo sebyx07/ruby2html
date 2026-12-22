@@ -120,7 +120,7 @@ GEM
       reline (>= 0.4.2)
     json (2.21.2)
     language_server-protocol (3.17.0.6)
-    lefthook (2.2.4)
+    lefthook (2.3.2)
     lint_roller (1.1.0)
     logger (1.7.0)
     loofah (2.25.3)
@@ -190,7 +190,7 @@ GEM
     pry-rails (0.3.11)
       pry (>= 0.13.0)
     public_suffix (7.1.0)
-    puma (8.1.3)
+    puma (8.1.4)
       nio4r (~> 2.0)
     racc (1.8.1)
     rack (3.2.9)
@@ -386,7 +386,7 @@ DEPENDENCIES
   capybara (~> 3.40)
   faker (~> 3.8)
   htmlbeautifier
-  lefthook (~> 2.2)
+  lefthook (~> 2.3)
   phlex-rails (~> 2.4)
   prism (~> 1.6)
   pry-rails (~> 0.3.11)
@@ -442,7 +442,7 @@ CHECKSUMS
   irb (1.18.0) sha256=de9454a0703a54704b9811a5ef31a60c86949fbf4013fcf244fabc7c775248e3
   json (2.21.2) sha256=1f1d3b7cf2b3ba1a69beca0bb6db13d5438b80bff3cd54cdaaa620b9b07c1c6a
   language_server-protocol (3.17.0.6) sha256=5ef2c0c138f8267e1bc631d3328347d354f96724b0af22f2c79516120443b7f0
-  lefthook (2.2.4) sha256=9e3bf68252d5dcfd40aeaea477305d5f98b0089c0a1ee1dd55bf67099b6470d6
+  lefthook (2.3.2) sha256=241340c6f5afc93b1fd5bff7f2bc1e9db6cb96eb7b7193c7c6cad5eb0f8a410e
   lint_roller (1.1.0) sha256=2c0c845b632a7d172cb849cc90c1bce937a28c5c8ccccb50dfd46a485003cc87
   logger (1.7.0) sha256=196edec7cc44b66cfb40f9755ce11b392f21f7967696af15d274dde7edff0203
   loofah (2.25.3) sha256=545f14eef0cc2a7de80df560530d593232b7c07e515c5c4e37532d9cb5b0185c
@@ -478,7 +478,7 @@ CHECKSUMS
   pry (0.16.1) sha256=d92d82c86e7f2dc34beec6d2892d5cf5ea517eea22eed3ceabb38ee62a98accc
   pry-rails (0.3.11) sha256=a69e28e24a34d75d1f60bcf241192a54253f8f7ef8a62cba1e75750a9653593d
   public_suffix (7.1.0) sha256=065ce917c650e71ed3b79f29f950cc64bcec8bf360baf664e0d850a8f3d79db9
-  puma (8.1.3) sha256=a12de11fb2f20f8a3ef25a5b1447eabe7142846719eeb9672ee8ec0705b8c3a8
+  puma (8.1.4) sha256=71859def3f0e055cd10307b608eb629b58d318b38af2e6fbb3aa6f8846c4b912
   racc (1.8.1) sha256=4a7f6929691dbec8b5209a0b373bc2614882b55fc5d2e447a21aaa691303d62f
   rack (3.2.9) sha256=8235c1d08f0c461bedcff4413bbeba888173e5b09e1332ae951c98f0ee460dcc
   rack-session (2.1.2) sha256=595434f8c0c3473ae7d7ac56ecda6cc6dfd9d37c0b2b5255330aa1576967ffe8
