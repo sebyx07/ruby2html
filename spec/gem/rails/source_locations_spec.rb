@@ -157,6 +157,9 @@ RSpec.describe Ruby2html::SourceLocations do
       ['<svg><title/></svg>', '<svg><style /><script href="x"/></svg>', '<svg><title>a</title><g/></svg>', '<svg/>', '<math><style/></math>'].each do |html|
         expect(call(["<body>#{html}</body>"], headers).last.join).to match(%r{\A<body>#{Regexp.escape(html)}<script src=[^>]*></script></body>\z}), html
       end
+      # An element of HTML in it may hold what looks like the end of the <svg>.
+      ['<foreignObject><textarea></svg></body></textarea></foreignObject>', '<desc><style></svg></body></style></desc>', '<foreignObject><title/></svg></body></title></foreignObject>',
+       '<p><script>"</svg></body>"</script>'].each { |inside| expect(call(["<body><svg>#{inside}</svg>"], headers).last).to eq(["<body><svg>#{inside}</svg>"]) }
       # Only there: elsewhere browsers ignore the slash. An <svg> left open could hold anything.
       ['<textarea/></body>', '<body><script />const text = "</body>";</script>', '<title/></body>', '<svg><title/></body>'].each { |html| expect(call([html], headers).last).to eq([html]) }
     end

@@ -25,7 +25,12 @@ module Ruby2html
         <[a-z]\g<tag_end>
         (?<tag_end>(?>(?:=\s*(?:"[^"]*"|'[^']*')|[^>])*)(?:>|\z)){0}
       }minx
-      private_constant :MARKUP
+      # An <svg> or <math> with HTML in it: its first </svg> may be the text of a <textarea>.
+      UNCLEAR = %r{
+        <(?:foreignobject|annotation-xml)(?=[\s/>]) |
+        <(script|style|textarea|title|iframe|noembed|noframes|xmp)(?=[\s/>])[^>]*(?<!/)>(?!.*?</\1[\s/>])
+      }minx
+      private_constant :MARKUP, :UNCLEAR
 
       SCRIPT = <<~'JS'
         (() => {
@@ -145,10 +150,16 @@ module Ruby2html
             body.respond_to?(:to_ary) # never drain a stream
         end
 
-        # Where the last end tag of a body starts in the binary +html+; nil without one.
+        # Where the last end tag of a body starts in the binary +html+; nil without one,
+        # or when it is hard to tell.
         def body_end(html)
           position = nil
-          html.scan(MARKUP) { position = $~.begin(:end) || position }
+          html.scan(MARKUP) do
+            markup = $~
+            return if markup[:text]&.match?(/\A(?:svg|math)\z/i) && UNCLEAR.match?(markup[0])
+
+            position = markup.begin(:end) || position
+          end
           position
         end
 
