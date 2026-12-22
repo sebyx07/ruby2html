@@ -24,7 +24,7 @@ RSpec.describe Ruby2html::Converter do
   # Of attributes with the same name a browser takes the first, JRuby's parser the last.
   # Not in what only looks like a tag: a script, a comment.
   def first_attributes(html)
-    html.gsub(%r{<(script|style|textarea|title)\b.*?</\1>|<!--.*?-->|<[a-z][^\s>]*(?:\s+[^\s=>]+(?:="[^"]*")?)+\s*>}mi) do |tag|
+    html.gsub(%r{<(script|style|textarea|title)\b(?>(?:="[^"]*"|[^>])*)>.*?</\1>|<!--.*?-->|<[a-z][^\s>]*(?:\s+[^\s=>]+(?:="[^"]*")?)+\s*>}mi) do |tag|
       next tag if $1 || tag.start_with?('<!--')
 
       names = Set.new
@@ -37,7 +37,7 @@ RSpec.describe Ruby2html::Converter do
   end
 
   it 'is compared by the first of two attributes, and by the whole text of a script' do
-    text = '<script>"<i id="a" id="b">"</script><!-- <i id="a" id="b"> -->'
+    text = '<script>"<i id="a" id="b">"</script><script title="</script>">"<i id="a" id="b">"</script><!-- <i id="a" id="b"> -->'
     expect(first_attributes(%(<i id="a" class="c" id="b" hidden>#{text}</i>))).to eq(%(<i id="a" class="c" hidden>#{text}</i>))
   end
 

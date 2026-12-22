@@ -25,12 +25,13 @@ module Ruby2html
         <[a-z]\g<tag_end>
         (?<tag_end>(?>(?:=\s*(?:"[^"]*"|'[^']*')|[^>])*)(?:>|\z)){0}
       }minx
-      # An <svg> or <math> with HTML in it: its first </svg> may be the text of a <textarea>.
-      UNCLEAR = %r{
-        <(?:foreignobject|annotation-xml)(?=[\s/>]) |
-        <(script|style|textarea|title|iframe|noembed|noframes|xmp)(?=[\s/>])[^>]*(?<!/)>(?!.*?</\1[\s/>])
-      }minx
-      private_constant :MARKUP, :UNCLEAR
+      # In the HTML that an <svg> or <math> may hold, its end tag can be the text of a
+      # <textarea>. Then that is still open there, or looks empty but isn't in HTML.
+      TEXT_TAG = %r{<(?<text>script|style|textarea|title|iframe|noembed|noframes|xmp)(?=[\s/>])(?>(?:=\s*(?:"[^"]*"|'[^']*')|[^>])*)>}i
+      LEFT_OPEN = %r{#{TEXT_TAG}(?<!/>)(?!.*?</\k<text>[\s/>])}mi
+      EMPTY = %r{#{TEXT_TAG}(?<=/>)}mi
+      HOLDS_HTML = %r{<(?:foreignobject|desc|annotation-xml|mtext|m[inos])(?=[\s/>])}i
+      private_constant :MARKUP, :TEXT_TAG, :LEFT_OPEN, :EMPTY, :HOLDS_HTML
 
       SCRIPT = <<~'JS'
         (() => {
@@ -156,11 +157,15 @@ module Ruby2html
           position = nil
           html.scan(MARKUP) do
             markup = $~
-            return if markup[:text]&.match?(/\A(?:svg|math)\z/i) && UNCLEAR.match?(markup[0])
+            return if markup[:text]&.match?(/\A(?:svg|math)\z/i) && unclear?(markup[0])
 
             position = markup.begin(:end) || position
           end
           position
+        end
+
+        def unclear?(svg)
+          svg.match?(LEFT_OPEN) || (svg.match?(HOLDS_HTML) && svg.match?(EMPTY))
         end
 
         # Header names are lowercase since Rack 3 only.

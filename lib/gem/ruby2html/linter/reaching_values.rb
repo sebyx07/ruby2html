@@ -80,9 +80,9 @@ module Ruby2html
           after |= rescues(node).flat_map { |nodes| follow_all(nodes, raised) }
           return after unless node.ensure_clause
 
-          last = @written.size
-          left = follow(node.ensure_clause, raised(held, first)) # it runs in any case
-          @written.size == last ? after : left
+          # It runs in any case, but what follows it does not after an exception.
+          any = raised(held, first)
+          follow(node.ensure_clause, any) - (any - after)
         end
 
         # What may be held where an exception ends the code since the +first+
