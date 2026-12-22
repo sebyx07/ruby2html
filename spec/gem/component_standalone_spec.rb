@@ -80,6 +80,43 @@ RSpec.describe Ruby2html::Component do
     end
   end
 
+  it 'takes any object with #call as the content of render_into' do
+    page = +'<hr>'
+    callable = Class.new { define_method(:call) { page << 'called' } }.new
+    expect(component { div { content } }.render_into(page, nil, callable)).to be_nil
+    expect(page).to eq('<hr><div>called</div>')
+  end
+
+  # As components took their content as a String before there was #capture.
+  describe 'a component that writes to another String while it emits its content' do
+    before do
+      stub_const('CountComponent', Class.new(described_class) do
+        def view_template
+          page, self.current_output = current_output, +''
+          content
+          text, self.current_output = current_output, page
+          section { plain text.size; component text }
+        ensure
+          self.current_output = page
+        end
+      end)
+    end
+
+    it 'gets the tags of the block there, from any depth' do
+      outer = component { b 1; render(CountComponent.new) { i 'x'; render(CountComponent.new) { u 'y' }; plain 'z' }; b 2 }
+      expect(outer.render_in).to eq('<b>1</b><section>37<i>x</i><section>8<u>y</u></section>z</section><b>2</b>')
+    end
+
+    it 'leaves the code around writing to the page when the block raises' do
+      outer = component do
+        render(CountComponent.new) { i 'lost'; raise 'boom' }
+      rescue RuntimeError
+        b 'page'
+      end
+      expect(outer.render_in).to eq('<b>page</b>')
+    end
+  end
+
   describe '#capture' do
     it 'returns the markup of the block, which is not escaped again' do
       card = component { x = capture { b 'in' }; div { plain x }; p x; i(title: x) }

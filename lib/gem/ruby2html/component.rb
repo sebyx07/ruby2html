@@ -30,9 +30,9 @@ module Ruby2html
   # when a subclass overrides it, but shadows the <template> tag for that
   # component.
   #
-  # Rails is optional: <tt>CardComponent.new(title: 'Hi').render_in</tt> renders
-  # without a view context. Only #helpers and what needs it (link_to,
-  # content_for, partials, ...) then raises.
+  # Rails is optional: a component that uses no Rails helper renders without a
+  # view context, <tt>BadgeComponent.new('New').render_in</tt>. #helpers and what
+  # needs it (link_to, content_for, partials, ...) raises there.
   class Component
     include Ruby2html::IMPLEMENTATION
 
@@ -121,8 +121,9 @@ module Ruby2html
     end
 
     # Writes the component into +buffer+ (a parent's output) and returns nil.
-    # +content+ is a Proc that emits the block given to render: #content calls
-    # it, and it is the template's own block. Re-entrant: state is restored.
+    # +content+ is a Proc, or another object with +call+, that emits the block
+    # given to render: #content calls it, and it is the template's own block.
+    # Re-entrant: state is restored.
     def render_into(buffer, view_context, content = nil)
       previous_output = @current_output
       previous_helpers = @__r2h_helpers
@@ -130,7 +131,7 @@ module Ruby2html
       @current_output = buffer
       @__r2h_helpers = view_context
       @__r2h_content = content
-      __send__(self.class.__r2h_entry, &content)
+      __send__(self.class.__r2h_entry, &(Proc === content ? content : content&.method(:call)))
       nil
     ensure
       @current_output = previous_output
@@ -163,7 +164,7 @@ module Ruby2html
     def render(*args, **options, &block)
       first = args.first
       if args.size == 1 && options.empty? && first.is_a?(Component)
-        first.render_into(@current_output, @__r2h_helpers, block && first.__r2h_block_content(block))
+        first.render_into(@current_output, @__r2h_helpers, block && first.__r2h_block_content(block, self))
       elsif block
         RailsComponents::TemplateHelpers.new(self, helpers).render(*args, **options, &block)
       else
@@ -210,11 +211,23 @@ module Ruby2html
     end
 
     # The #render_into content for a block written in Ruby2html code
-    # (`render(card) { em 'x' }`): the code around it writes to the same buffer
-    # as this component, so the block just runs. It gets what the template
-    # yields, or else the component, as with ActionView's capture.
-    def __r2h_block_content(block)
-      ->(*args) { __r2h_emit(block, *(args.empty? ? [self] : args)) }
+    # (`render(card) { em 'x' }`): the code around it, +parent+, writes to the
+    # same buffer as this component, so the block just runs. When the component
+    # has set another #current_output, the markup moves there. The block gets what
+    # the template yields, or else the component, as with ActionView's capture.
+    def __r2h_block_content(block, parent = nil)
+      lambda do |*args|
+        args = [self] if args.empty?
+        page = parent&.current_output
+        next __r2h_emit(block, *args) if page.nil? || page.equal?(@current_output)
+
+        # Cut off the page, where all the code the block may run writes to.
+        value = nil
+        markup = RailsComponents::OutputCapture.cut(page) { value = block.call(*args) }
+        next component(markup) unless markup.empty?
+
+        plain(value) if value.is_a?(String)
+      end
     end
 
     private

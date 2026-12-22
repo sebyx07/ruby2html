@@ -146,6 +146,28 @@ RSpec.describe Ruby2html::Component do
     expect(ApplicationController.render(inline: erb)).to eq('<ul><li><b>a</b></li><li><b>b</b></li></ul><ul><li>none</li></ul>')
   end
 
+  it 'gets what helpers with a block, concat and forms write in its content into the String it writes to' do
+    stub_const('BoxComponent', Class.new(described_class) do
+      def view_template
+        page, self.current_output = current_output, +''
+        content
+        text, self.current_output = current_output, page
+        section { component text }
+      end
+    end)
+    stub_const('OuterComponent', Class.new(described_class) do
+      def view_template = render(BoxComponent.new) { plain helpers.content_tag(:p) { b 1 }; helpers.concat 'c'; form_with(url: '/') { |f| p { f.label :q } } }
+    end)
+    box = %r{<section><p><b>1</b></p>c<form[^>]*><p><label for="q">Q</label></p></form></section>}
+    expect(view.render(OuterComponent.new)).to match(/\A#{box}\z/)
+    expect(render_source('i 0; render(OuterComponent.new); i 9')).to match(%r{\A<i>0</i>#{box}<i>9</i>\z})
+    block = "{ plain content_tag(:p) { b 1 }; concat 'c'; form_with(url: '/') { |f| p { f.label :q } } }"
+    expect(render_source("i 0; render(BoxComponent.new) #{block}; plain content_tag(:i) { u 9 }")).to match(%r{\A<i>0</i>#{box}<i><u>9</u></i>\z})
+    # Code of three templates: the block is the page's, the content the partial's.
+    page = { 'spec/show.html.rb' => "i 0; render(layout: 'spec/part') #{block}; i 9", 'spec/_part.html.rb' => 'render(BoxComponent.new) { plain yield }' }
+    expect(render_template(page)).to match(%r{\A<i>0</i>#{box}<i>9</i>\z})
+  end
+
   it 'asks render? with the helpers at hand' do
     stub_const('GuardedComponent', Class.new(described_class) do
       def render? = helpers.content_for?(:guard)

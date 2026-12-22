@@ -31,7 +31,7 @@ module Ruby2html
       def render(*args, **options, &block)
         first = args.first
         if args.size == 1 && options.empty? && first.is_a?(Ruby2html::Component)
-          first.render_into(@render.current_output, OutputBridge.helpers(@context), block && first.__r2h_block_content(block))
+          first.render_into(@render.current_output, OutputBridge.helpers(@context), block && first.__r2h_block_content(block, @render))
         else
           raise Error, 'render needs a view for anything but a Ruby2html::Component: Ruby2html::Render.new(view) { ... }' unless @context
 

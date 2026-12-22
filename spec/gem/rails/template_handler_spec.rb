@@ -123,6 +123,38 @@ RSpec.describe Ruby2html::TemplateHandler do
     end
   end
 
+  # The template is the body of a method, so it may have these without a `begin`.
+  describe 'a template with rescue, else or ensure at the top level' do
+    let(:sources) do
+      { "b 1\nrescue ArgumentError\ni 2" => '<b>1</b>', "b 1\nraise ArgumentError, 'x'\nrescue ArgumentError => e\ni e.message" => '<b>1</b><i>x</i>',
+        "b 1\nensure\n@done = 1 # last" => '<b>1</b>', "b 1\nensure\ni 2" => '<b>1</b><i>2</i>', "b 1\nrescue ArgumentError\ni 2\nelse\nu 3\nensure\ns 4" => '<b>1</b><u>3</u><s>4</s>',
+        "@try = @try.to_i + 1\nraise if @try < 3\nb @try\nrescue RuntimeError\nretry" => '<b>3</b>',
+        "post = 'P'\nb 1\nrescue ArgumentError\nrender 'spec/form', post:" => '<b>1</b>' }
+    end
+
+    [[false, false], [true, false], [false, true], [true, true]].each do |annotate, fallback|
+      it "renders its page, on its own and as a partial (#{fallback ? 'closure' : 'compiled'}#{', annotated' if annotate})" do
+        allow(ActionView::Base).to receive(:annotate_rendered_view_with_filenames).and_return(annotate)
+        allow(Ruby2html::RailsComponents::TemplateCompiler).to receive(:compile).and_return(nil) if fallback
+        sources.each do |source, html|
+          expect(render_source(source).gsub(/<!-- .*? -->/, '')).to eq(html), source
+          partial = render_template({ 'spec/show.html.rb' => "h1 0\nrender 'spec/part'\nhr", 'spec/_part.html.rb' => source })
+          expect(partial.gsub(/<!-- .*? -->/, '')).to eq("<h1>0</h1>#{html}<hr />"), source
+        end
+      end
+
+      it "names the line of an error (#{fallback ? 'closure' : 'compiled'}#{', annotated' if annotate})" do
+        allow(ActionView::Base).to receive(:annotate_rendered_view_with_filenames).and_return(annotate)
+        allow(Ruby2html::RailsComponents::TemplateCompiler).to receive(:compile).and_return(nil) if fallback
+        { "b 1\nraise 'x'\nensure\ni 2" => 2, "b 1\nraise ArgumentError\nrescue ArgumentError\n\nraise 'x'" => 5, "b 1\nrescue ArgumentError\nelse\nraise 'x'" => 4 }.each do |source, line|
+          expect { render_source(source) }.to raise_error(ActionView::Template::Error) { |error|
+            expect(error.cause.backtrace_locations.first.lineno).to eq(line), source
+          }
+        end
+      end
+    end
+  end
+
   # `@__r2h` in a template, `__ruby2html_renderer__` in a component.
   describe 'the renderer of a template that is running' do
     let(:part) { "div { b 'part'; own = @__r2h.render; pre own.class.name; code own }" }

@@ -142,6 +142,23 @@ RSpec.describe Ruby2html::SourceLocations do
       expect(headers).to eq('Content-Type' => 'text/html; charset=utf-8', 'Content-Length' => html.bytesize.to_s)
     end
 
+    it 'takes only the end tag of the body for one, not text that looks like it' do
+      text = ['<textarea></body></textarea>', '<TEXTAREA rows=1></body></TextArea >', '<!-- </body> -->', "<script>'</body>'</script>", '<style>/*</body>*/</style>',
+              '<title></body></title>', %(<iframe srcdoc="<body>x</body>"></iframe>), "<p title='</body>'>", '<p title = "it\'s </body>">']
+      left_open = ['<textarea>1 </body>', '<!-- </body>']
+      (text + left_open).each { |html| expect(call(["<turbo-frame>#{html}"], headers).last).to eq(["<turbo-frame>#{html}"]) }
+      text.each do |html|
+        page = call(["<body>#{html}", "</body></html>#{html}"], headers).last.join
+        expect(page.sub(%r{<script src=[^>]*></script>(?=</body></html>)}, '')).to eq("<body>#{html}</body></html>#{html}"), html
+      end
+    end
+
+    it 'finds the end tag after markup a browser forgives' do
+      ['<p title="a>', '<p a=\'">b</p>', '< b', '<!doctype html>', '<3 <a href=x>', "it's", '<textareas>'].each do |html|
+        expect(call(["<body>#{html}</body>"], headers).last.join).to match(%r{<script src=[^>]*></script></body>\z}), html
+      end
+    end
+
     it 'serves the script it links to, below the path the app is mounted at' do
       src = call([page], headers, env: { 'SCRIPT_NAME' => '/blog' }).last.join[/src="([^"]+)"/, 1]
       expect(src).to start_with('/blog/__ruby2html/')

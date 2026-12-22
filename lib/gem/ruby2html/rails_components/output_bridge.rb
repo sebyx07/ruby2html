@@ -51,10 +51,17 @@ module Ruby2html
         end
 
         # For the gems that still use it: it swaps the buffer, which tags don't write to.
+        # What the block writes to +buffer+ itself has to land between them.
         def with_output_buffer(buffer = nil, &block)
-          return super unless OutputBridge.around(@output_buffer)
+          return super unless (around = OutputBridge.around(@output_buffer))
 
-          (buffer || ActionView::OutputBuffer.new).safe_concat(@output_buffer.capture(&block))
+          buffer ||= ActionView::OutputBuffer.new
+          buffer << around.capture do
+            own = buffer.__r2h_redirect(around.raw_buffer) if ActionView::OutputBuffer === buffer
+            yield
+          ensure
+            buffer.__r2h_redirect(own) if own
+          end
         end
 
         # A view whose buffer may be replaced: this one, or a copy if other threads or
@@ -129,11 +136,13 @@ module Ruby2html
         def capture(...)
           return super(...) unless __vc_original_view_context
 
-          previous = @output_buffer
-          @output_buffer = output_buffer
-          super(...)
-        ensure
-          @output_buffer = previous
+          begin
+            previous = @output_buffer
+            @output_buffer = output_buffer
+            super(...)
+          ensure
+            @output_buffer = previous
+          end
         end
       end
 
@@ -258,12 +267,15 @@ module Ruby2html
         # for other Ruby. A helper may have wrapped the block it was given in its
         # own, as ActionView's capture does.
         def tags?(block)
-          binding = block.binding
-          return true if IMPLEMENTATION === binding.receiver || binding.local_variable_defined?(:__r2h_renderer)
-          return false if binding.local_variable_defined?(:local_assigns)
+          seen = []
+          while Proc === block && seen.none? { |wrapper| wrapper.equal?(block) } # a block may name itself
+            binding = block.binding
+            return true if IMPLEMENTATION === binding.receiver || binding.local_variable_defined?(:__r2h_renderer)
+            return false if binding.local_variable_defined?(:local_assigns)
 
-          given = binding.local_variable_get(:block) if binding.local_variable_defined?(:block)
-          tags?(given) if Proc === given
+            seen << block
+            block = binding.local_variable_defined?(:block) ? binding.local_variable_get(:block) : nil
+          end
         rescue ArgumentError # a Method or Symbol has no binding
           nil
         end

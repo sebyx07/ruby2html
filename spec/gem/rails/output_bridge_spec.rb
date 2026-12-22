@@ -116,6 +116,17 @@ RSpec.describe 'Rails helpers around ruby2html tags' do
     expect(html).to eq('<div><p>ActionView::OutputBuffer</p>&lt;<b>y</b><i>z</i></div>')
   end
 
+  it 'keeps what the block of with_output_buffer writes to the buffer it was given in order, too' do
+    code = "buffer = ActionView::OutputBuffer.new; buffer << 'pre'; x = with_output_buffer(buffer) { buffer << '<'; concat 'b'; %s; buffer.safe_concat('d') }"
+    expect(render_source("#{format(code, "i 'c'")}; plain x; p x.equal?(buffer); buffer << 'e'; plain buffer")).to eq('pre&lt;b<i>c</i>d<p>true</p>pre&lt;b<i>c</i>de')
+    expect(render_template({ 'spec/show.html.rb' => "div { render 'spec/erb' }", 'spec/_erb.html.erb' => "<% #{format(code, "concat 'c'")} %><%= x %>|" })).to eq('<div>pre&lt;bcd|</div>')
+    expect(render_source("buffer = ActionView::OutputBuffer.new; begin; with_output_buffer(buffer) { i 1; raise 'x' }; rescue RuntimeError; end; buffer << 'own'; b 2; plain buffer")).to eq('<b>2</b>own')
+  end
+
+  it 'takes a String for with_output_buffer, as Rails does' do
+    expect(render_source("x = with_output_buffer(+'a') { concat 'b' }; plain x.class.name; plain x")).to eq('Stringab')
+  end
+
   it 'leaves a renderer used directly its own form' do
     html = render_source("div { b 1; plain Ruby2html::Render.new(self) { form_with(url: '/') { |f| p { f.label :q }; f.text_field :q; i 2 } }.render }")
     expect(html).to match(%r{\A<div><b>1</b><form[^>]*><p><label for="q">Q</label></p><input type="text" name="q" id="q" /><i>2</i></form></div>\z})
@@ -324,7 +335,38 @@ RSpec.describe 'Rails helpers around ruby2html tags' do
     end
   end
 
+  describe 'a block that writes only whitespace' do
+    # ERB, rendered by ruby2html code: ActionView's rule, blank markup gives way to what the block returns.
+    { %(concat(' '); 'value') => 'value', %(concat("\\u00a0"); 'value') => 'value', %(concat(' '); nil) => '', %(concat('x'); 'value') => 'x', "'value'" => 'value' }.each do |block, html|
+      it "returns what ActionView does for #{block}" do
+        source = "[<%= capture { #{block} } %>][<%= content_tag(:i) { #{block} } %>]"
+        expect(erb(source)).to eq("[#{html}][<i>#{html}</i>]")
+        expect(render_template({ 'spec/show.html.rb' => "div { render 'spec/erb' }", 'spec/_erb.html.erb' => source })).to eq("<div>[#{html}][<i>#{html}</i>]</div>")
+      end
+    end
+
+    it 'gives way to a String the block of tags returns, and is kept without one' do
+      expect(render_source("plain capture { concat ' '; 'value' }; p { plain content_tag(:i) { plain ' '; 'value' } }")).to eq('value<p><i>value</i></p>')
+      expect(render_source(%(plain content_tag(:i) { plain "\\u00a0"; 7 }; plain content_tag(:i) { plain "\\u00a0"; ' ' }))).to eq("<i>\u00a0</i><i>\u00a0</i>")
+      html = render_template({ 'spec/show.html.rb' => %(render(layout: 'spec/erb') { plain "\\u00a0" }), 'spec/_erb.html.erb' => '[<%= yield %>]' })
+      expect(html).to eq("[\u00a0]")
+    end
+  end
+
   describe 'form builders' do
+    it 'finds its way out of blocks that name each other' do
+      stub_const('LoopHelper', Module.new do
+        def itself_block(form) = (block = -> { form.label(:q) }; capture(&block))
+        def two_blocks(form) = (block = nil; other = -> { form.label(:q) }.then { |label| block = -> { label.call } }; capture(&other))
+      end)
+      label = '<label for="q">Q</label>'
+      %w[itself_block two_blocks].each do |name|
+        controller = template_controller('spec/show.html.rb' => "form_with(url: '/') { |f| plain #{name}(f); render 'spec/erb', f: f }", 'spec/_erb.html.erb' => "|<%= #{name}(f) %>")
+        controller.helper(LoopHelper)
+        expect(controller.render(template: 'spec/show')).to end_with(">#{label}|#{label}</form>"), name
+      end
+    end
+
     let(:form) { "form_with(url: '/x') { |f| b 'a'; render 'spec/fields', f: f; b 'z' }" }
 
     # Attributes of the form differ between Rails versions.
@@ -548,6 +590,21 @@ RSpec.describe 'Rails helpers around ruby2html tags' do
       expect(with.new.render_in(nil, a: 1)).to eq(a: 1)
       expect(without.new.render_in(nil)).to eq(:none)
       expect { without.new.render_in(nil, a: 1) }.to raise_error(ArgumentError)
+    end
+
+    # Included for ViewComponent 4.0; the installed version may not need it.
+    it 'gives a ViewComponent the buffer it had back after a capture, also when it is not rendering' do
+      base = Class.new do
+        def initialize(view) = (@view = view; @output_buffer = 'own')
+        def __vc_original_view_context = @view
+        def output_buffer = 'the view\'s'
+        def capture = @output_buffer
+      end
+      captures = [nil, 'view'].map do |view|
+        component = Class.new(base) { include Ruby2html::RailsComponents::OutputBridge::ViewComponentCapture }.new(view)
+        [component.capture, component.instance_variable_get(:@output_buffer)]
+      end
+      expect(captures).to eq([%w[own own], ["the view's", 'own']])
     end
 
     it 'knows how this Rails runs a template' do

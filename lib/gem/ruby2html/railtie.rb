@@ -91,10 +91,11 @@ module Ruby2html
 
         def compiled_code(template, compiled)
           helpers = compiled.uses_helpers ? HELPERS_PROLOGUE : ''
-          # The semicolon ends a last line that Ruby would read on from: `render 'form', post:`.
+          # A block of its own, for a template with +rescue+ or +ensure+. The semicolon
+          # ends a last line that Ruby would read on from: `render 'form', post:`.
           capacity = (compiled.source.bytesize * 2).clamp(240, 4096) # most partials are far smaller than a page
-          "#{COMPILED_PROLOGUE}#{helpers}#{format(PUSH_TEMPLATE_RENDERER, capacity)}; #{compiled.source}\n" \
-            ";#{result(template, TEMPLATE_RESULT)}#{EPILOGUE}"
+          "#{COMPILED_PROLOGUE}#{helpers}#{format(PUSH_TEMPLATE_RENDERER, capacity)}; begin; #{compiled.source}\n" \
+            ";end; #{result(template, TEMPLATE_RESULT)}#{EPILOGUE}"
         end
 
         def closure_code(template, source)

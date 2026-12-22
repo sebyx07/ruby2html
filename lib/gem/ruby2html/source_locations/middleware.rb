@@ -13,7 +13,17 @@ module Ruby2html
     # app's own scripts allows it, by origin or by the nonce it carries.
     class Middleware
       SKIPPED_STATUSES = HtmlBeautifierMiddleware::SKIPPED_STATUSES
-      BODY_END = %r{</body\s*>}in
+      # Comments, elements whose content is text, and tags with their attributes: a
+      # </body> in one of them (a textarea's value) is not the end tag. As browsers
+      # do, one that is left open goes on to the end.
+      MARKUP = %r{
+        <!--.*?(?:-->|\z) |
+        (?<end></body\s*>) |
+        <(?<text>script|style|textarea|title|iframe|noembed|noframes|xmp)(?=[\s/>])\g<tag_end>.*?(?:</\k<text>(?=[\s/>])|\z) |
+        <[a-z]\g<tag_end>
+        (?<tag_end>(?>(?:=\s*(?:"[^"]*"|'[^']*')|[^>])*)(?:>|\z)){0}
+      }minx
+      private_constant :MARKUP
 
       SCRIPT = <<~'JS'
         (() => {
@@ -112,7 +122,7 @@ module Ruby2html
 
         chunks = read_body(body)
         html = chunks.map(&:b).join
-        position = html.rindex(BODY_END)
+        position = body_end(html)
         return [status, headers, chunks] unless position
 
         html.insert(position, tag(env).b).force_encoding(chunks.first.encoding)
@@ -131,6 +141,13 @@ module Ruby2html
             header(headers, 'content-type')&.last&.include?('text/html') &&
             !header(headers, 'content-encoding') && !header(headers, 'transfer-encoding') &&
             body.respond_to?(:to_ary) # never drain a stream
+        end
+
+        # Where the last end tag of a body starts in the binary +html+; nil without one.
+        def body_end(html)
+          position = nil
+          html.scan(MARKUP) { position = $~.begin(:end) || position }
+          position
         end
 
         # Header names are lowercase since Rack 3 only.

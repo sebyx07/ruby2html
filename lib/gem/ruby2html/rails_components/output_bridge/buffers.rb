@@ -24,6 +24,9 @@ module Ruby2html
       # therefore writes where the tags do: to the end of the one String that all
       # nested ruby2html code shares. The block's markup is cut off that end.
       class Buffer < ActionView::OutputBuffer
+        WHITESPACE = /\A[[:space:]]*\z/
+        private_constant :WHITESPACE
+
         # The Render or Component around.
         attr_reader :writer
         # Whether there is a form builder that has to ask #tags?.
@@ -47,7 +50,13 @@ module Ruby2html
           raw_buffer, tag_output, code = @raw_buffer, @tag_output, @code
           @code = [block, tag_output.equal?(raw_buffer) && code] if @forms # a Proc to allocate
           @tag_output = @raw_buffer = @writer.current_output # maybe swapped since the render began
-          Captured.new(OutputCapture.cut(@raw_buffer) { yield(*args) })
+          value = nil
+          markup = OutputCapture.cut(@raw_buffer) { value = yield(*args) }
+          return Captured.new(markup) if markup.empty? || !whitespace?(markup)
+
+          # Not for a String the block returns, and in ERB for nothing at all, as in ActionView.
+          kept = !(String === value && !whitespace?(value)) && OutputBridge.tags?(block)
+          (kept ? Captured : ActiveSupport::SafeBuffer).new(markup)
         ensure
           @raw_buffer, @tag_output, @code = raw_buffer, tag_output, code
         end
@@ -66,6 +75,14 @@ module Ruby2html
         end
 
         private
+          # As ActiveSupport's blank?, which raises for invalid UTF-8.
+          def whitespace?(text)
+            first = text.getbyte(0)
+            return false if first && first > 32 && first < 128 # nearly always
+
+            text.valid_encoding? && WHITESPACE.match?(text)
+          end
+
           # +code+: the answer, or [the block captured, the same for the code that captured it].
           def tag_code?(code)
             return code unless Array === code
@@ -153,9 +170,9 @@ module Ruby2html
       end
 
       # The markup of a block. ActionView's capture asks for its #presence, and
-      # prefers the block's return value to blank output. For tags that is nil, and
-      # would drop a lone non-breaking space; and only emptiness can be told of
-      # invalid UTF-8.
+      # takes the block's return value in place of blank output. For tags that is
+      # nil, and would drop a lone non-breaking space; and only emptiness can be
+      # told of invalid UTF-8.
       class Captured < ActiveSupport::SafeBuffer
         def presence
           (html_safe? ? ActiveSupport::SafeBuffer.new(self) : self) unless empty? # gsub! makes it unsafe
