@@ -107,6 +107,7 @@ module Ruby2html
           @forms = around ? around.forms : nil
           @fiber = Fiber.current
           @code = true
+          @template = !capacity.nil?
           if capacity
             @writer_output = +'' # a block kept from a template that is done writes to nowhere
             writer.__r2h_write_to(output, @mark || 0)
@@ -124,11 +125,14 @@ module Ruby2html
 
         # What the code wrote to the String around; nil when it wrote to its own.
         def nested_result
-          ActiveSupport::SafeBuffer.new(OutputCapture.take(@output, @mark)) if @mark
+          return unless (mark = @mark)
+
+          @mark = nil
+          ActiveSupport::SafeBuffer.new(OutputCapture.take(@output, mark))
         end
 
         def close
-          OutputCapture.take(@output, @mark) if @mark && @output.bytesize > @mark # left there by an exception
+          discard if @mark # nobody took the result: an exception
           @writer.current_output = @writer_output
           @displaced.__r2h_redirect(@displaced_output) if ActionView::OutputBuffer === @displaced
           @component.output_buffer = @component_buffer if @component
@@ -136,6 +140,11 @@ module Ruby2html
         end
 
         private
+          def discard
+            OutputCapture.take(@output, @mark) if @output.bytesize > @mark
+            @writer.__r2h_write_to(@writer_output, 0) if @template # for who kept it: not the page around
+          end
+
           def displace_own_buffer(component)
             @component = component
             @component_buffer = component.output_buffer

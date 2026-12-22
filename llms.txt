@@ -84,7 +84,7 @@ end
 # render CardComponent.new(title: 'Hi')            (views, controllers, .html.rb)
 ```
 
-`helpers` is the view context, inside a ViewComponent too (raises `Ruby2html::Error` without one). `yield` equals `content`, and `yield item` passes `item` to the caller's block. `def render? = @user.admin?` renders nothing when false. `capture`, `content_for`, `provide`, `cache` (`cache_if`, `cache_unless`) work as in templates; call any other helper on `helpers` (`helpers.t('hello')`). A method named like a tag shadows that tag in the component. Without Rails: `CardComponent.new(title: 'Hi').render_in`.
+Create a new component for every render and never keep one in a constant: the instance holds the page it is writing to, so two requests that share one mix their pages. `helpers` is the view context, inside a ViewComponent too (raises `Ruby2html::Error` without one). `yield` equals `content`, and `yield item` passes `item` to the caller's block. `def render? = @user.admin?` renders nothing when false. `capture`, `content_for`, `provide`, `cache` (`cache_if`, `cache_unless`) work as in templates; call any other helper on `helpers` (`helpers.t('hello')`). A method named like a tag shadows that tag in the component. Without Rails: `CardComponent.new(title: 'Hi').render_in`.
 
 ViewComponent: `include Ruby2html::ComponentHelper` in the base class, then `def call = html { div { h3 @user.name } }` (or a sidecar `*.html.rb` template). Inside `html { }` `self` is the renderer: component ivars are copied in, component methods must be public, and tag names win over same-named methods/slots, so use `component = self` before `html` and call `component.header`.
 

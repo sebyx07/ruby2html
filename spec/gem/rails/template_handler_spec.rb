@@ -134,6 +134,14 @@ RSpec.describe Ruby2html::TemplateHandler do
       expect(render_template(templates)).to eq("<h1>page</h1>#{expected}erb#{expected}<hr />")
     end
 
+    it 'renders nothing when it was kept from a partial that an exception or a throw ended' do
+      ['throw :out', "raise 'boom'"].each do |leave|
+        page = "div { b 'before'; catch(:out) { render 'spec/part' } rescue i 'rescued' }\nh2 'after é'\npre @kept.render.inspect"
+        html = render_template({ 'spec/show.html.rb' => page, 'spec/_part.html.rb' => "@kept = @__r2h\n#{leave}" })
+        expect(html.sub('<i>rescued</i>', '')).to eq('<div><b>before</b></div><h2>after é</h2><pre>&quot;&quot;</pre>'), leave
+      end
+    end
+
     it 'renders the same when it was kept, not what the page wrote since' do
       part = "b 'é'\n@kept = @__r2h"
       rest = "; i 'later'; own = @kept.render; pre own }; pre @kept.render"

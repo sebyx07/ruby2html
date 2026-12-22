@@ -1,6 +1,6 @@
 # Changelog
 
-One page per release, newest first. Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
+One page per release, newest first. (Not in the installed gem: read them [on GitHub](https://github.com/sebyx07/ruby2html/tree/main/docs/changelog).) Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versioning: [SemVer](https://semver.org/spec/v2.0.0.html).
 
 | Version | Date | What changed |
 |---|---|---|
