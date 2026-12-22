@@ -1,0 +1,94 @@
+name: Pages
+
+# The playground (site/): every change is built and run in the real ruby.wasm, and `main` is
+# published to GitHub Pages. Not part of "CI OK": spec/ci/site_spec.rb covers the build there, and
+# this one downloads from a CDN.
+#
+# Publishing starts when the owner turns Pages on (Settings, Pages, Source: GitHub Actions). Until
+# then `deploy` is skipped.
+on:
+  pull_request:
+    paths: &site-paths
+      - 'site/**'
+      - 'bin/build-site'
+      - 'lib/gem/**' # the page runs the gem's own code
+      - '.ruby-version'
+      - '.github/workflows/pages.yml'
+      - '!**/CLAUDE.md'
+  push:
+    branches: [main]
+    paths: *site-paths
+  workflow_dispatch:
+
+concurrency:
+  # One group per pull request; every other run gets its own group (`deploy` has one for all).
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Pages / build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read # is Pages on?
+    outputs:
+      source: ${{ steps.pages.outputs.source }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
+        with:
+          ruby-version: .ruby-version
+
+      - run: bin/build-site
+
+      - name: Run it in ruby.wasm
+        run: node site/smoke.mjs
+
+      # `workflow` when the owner chose "GitHub Actions" as the source, 404 when Pages is off.
+      - name: Is GitHub Pages on?
+        id: pages
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>error.txt); then
+            echo "source=$source" >> "$GITHUB_OUTPUT"
+          elif ! grep -q 'HTTP 404' error.txt; then
+            cat error.txt
+            exit 1
+          fi
+          if [ "${source:-}" != workflow ]; then
+            echo '::notice::Not published: set Settings > Pages > Source to "GitHub Actions" first.'
+          fi
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        if: steps.pages.outputs.source == 'workflow'
+        with:
+          path: tmp/site
+
+  deploy:
+    name: Pages / deploy
+    needs: build
+    if: needs.build.outputs.source == 'workflow'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write # proves to Pages which workflow this is
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

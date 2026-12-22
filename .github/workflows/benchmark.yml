@@ -10,14 +10,19 @@ name: Benchmarks
 # stable numbers set the repository variable BENCH_RUNNER to a self-hosted
 # runner label; it then replaces the per-arch runners below.
 #
-# Runs only when something a benchmark measures changed (the gem, the C and
-# Java extensions, the bench scripts, the demo app's benchmark routes and
-# views, the bundle, the Ruby pin): a docs or CI change has no numbers to move.
+# Runs only when something a benchmark measures changed (the renderer and the
+# Rails integration, the C extension, the bench scripts, the demo app's
+# benchmark routes and views, the bundle, the Ruby pin). A docs or CI change, the
+# command line tools and the Java escaper have no numbers to move here.
 on:
   pull_request:
     paths: &bench-paths
-      - 'lib/**'
-      - 'ext/**'
+      - 'lib/gem/**'
+      - '!lib/gem/ruby2html/cli.rb'
+      - '!lib/gem/ruby2html/converter**'
+      - '!lib/gem/ruby2html/linter**'
+      - '!lib/gem/ruby2html/test_helpers.rb'
+      - 'ext/ruby2html/**'
       - 'bench/**'
       - 'bin/bench-report'
       - 'bin/rails'

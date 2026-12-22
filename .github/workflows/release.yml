@@ -1,10 +1,13 @@
 name: Release
 
 # Merging a version bump is the release: when lib/gem/ruby2html/version.rb
-# changes on main and no tag v<VERSION> exists yet, this verifies, publishes the
-# gem, then creates the tag and the GitHub release from CHANGELOG.md. Never tag
-# or `gem push` by hand. (The developerz.ai agent opens the release PR: see
-# .dz/schedules/release-due.md.)
+# changes on main and v<VERSION> has no tag and GitHub release yet, this
+# verifies, publishes the gems, then creates the tag and the GitHub release from
+# docs/changelog/<VERSION>.md. Never tag or `gem push` by hand. (The developerz.ai agent opens
+# the release PR: see .dz/schedules/release-due.md.)
+#
+# Every step can run again. A run that failed half way is repaired with "Re-run
+# failed jobs": it skips what is already published and does the rest.
 #
 # One-time setup on rubygems.org (Trusted Publishing, no API key secret):
 #   gem "ruby2html" -> Trusted publishers -> GitHub Actions
@@ -29,19 +32,22 @@ jobs:
     timeout-minutes: 5
     outputs:
       tag: ${{ steps.v.outputs.tag }}
-      due: ${{ steps.v.outputs.due }}
+      due: ${{ steps.v.outputs.due }} # false: tagged and released, so the gems are out too
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
       - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(ruby -e 'require "./lib/gem/ruby2html/version"; print Ruby2html::VERSION')
           tag="v$version"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-            echo "$tag already exists: nothing to release"
+          draft=$(gh release view "$tag" --json isDraft --jq .isDraft) || draft=missing
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null && [ "$draft" = false ]; then
+            echo "$tag is tagged and released: nothing to do"
             echo "due=false" >> "$GITHUB_OUTPUT"
           else
             echo "due=true" >> "$GITHUB_OUTPUT"
@@ -63,7 +69,7 @@ jobs:
           ruby-version: .ruby-version
           bundler-cache: true
 
-      - name: CHANGELOG has a section for this version
+      - name: The changelog has a page for this version
         env:
           TAG: ${{ needs.version.outputs.tag }}
         run: bin/changelog-notes "$TAG" > /dev/null
@@ -108,7 +114,7 @@ jobs:
         with:
           name: java-gem
           path: ruby2html-*-java.gem
-          retention-days: 7
+          retention-days: 90 # "Re-run failed jobs" needs this very file: the jar is not reproducible
           if-no-files-found: error
 
   release:
@@ -119,7 +125,8 @@ jobs:
     environment: release
     permissions:
       contents: write # create the tag + GitHub release
-      id-token: write # RubyGems trusted publishing (OIDC)
+      id-token: write # RubyGems trusted publishing (OIDC), signing the attestations
+      attestations: write # store the attestations
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -134,27 +141,73 @@ jobs:
         with:
           name: java-gem
 
-      - name: Exchange the OIDC token for RubyGems credentials
-        uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+      - name: Build the C-extension gem
+        run: gem build ruby2html.gemspec
 
-      # Gem first: a tag and release with no gem behind them would advertise a
-      # version `gem install` cannot serve. Two artifacts: the C-extension gem
-      # (built here on CRuby) and the prebuilt -java gem (from the jruby job).
-      - name: Build + publish both gems
+      # Signed proof of the workflow and the commit that built each file
+      # (`gh attestation verify <gem> --repo sebyx07/ruby2html`). Before the first push: when it
+      # fails, nothing is published yet.
+      - name: Attest the build provenance of both gems
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ruby2html-*.gem
+
+      # RubyGems never accepts a version twice, so a run that pushed one gem and then failed must
+      # skip it. Only when it is the same file: the tag and the GitHub release describe this build.
+      # Both gems are checked before either is pushed.
+      - name: Which gems are not published yet
+        id: unpublished
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
         run: |
-          gem build ruby2html.gemspec
-          gem push ruby2html-*-java.gem
-          for built in ruby2html-*.gem; do
-            case "$built" in
-              *-java.gem) ;;
-              *) gem push "$built" ;;
+          version=${TAG#v}
+          gems=()
+          for platform in java ruby; do # JRuby would install the C-extension gem if that came first
+            gem="ruby2html-$version.gem"
+            [ "$platform" = ruby ] || gem="ruby2html-$version-$platform.gem"
+            url="https://rubygems.org/api/v2/rubygems/ruby2html/versions/$version.json?platform=$platform"
+            ours=$(sha256sum "$gem" | cut -d ' ' -f 1)
+            status=$(curl --silent --show-error --retry 3 --output published.json --write-out '%{http_code}' "$url")
+            case "$status" in
+              404) gems+=("$gem") ;;
+              200)
+                published=$(jq -r .sha published.json)
+                if [ "$published" != "$ours" ]; then
+                  echo "::error::RubyGems serves $gem with SHA-256 $published, this run built $ours. A published version cannot be replaced. If an earlier run of this workflow published it, use 'Re-run failed jobs' on that run: it still has the published file. Otherwise release a new version."
+                  exit 1
+                fi
+                echo "$gem is already published with the same checksum: skipping it"
+                ;;
+              *)
+                echo "::error::RubyGems answered HTTP $status for $url: cannot tell whether $gem is published"
+                exit 1
+                ;;
             esac
           done
+          echo "gems=${gems[*]}" | tee -a "$GITHUB_OUTPUT"
 
-      - name: Tag + GitHub release from CHANGELOG
+      - name: Exchange the OIDC token for RubyGems credentials
+        if: steps.unpublished.outputs.gems != ''
+        uses: rubygems/configure-rubygems-credentials@c6ca7f4bac0e29c9bde8eeae0a0a986b27efa05f # v2.2.0
+
+      # Gems first: a tag and release with no gem behind them would advertise a
+      # version `gem install` cannot serve. Two artifacts: the prebuilt -java gem
+      # (from the jruby job) and the C-extension gem (built here on CRuby).
+      - name: Publish
+        if: steps.unpublished.outputs.gems != ''
+        env:
+          GEMS: ${{ steps.unpublished.outputs.gems }}
+        run: for gem in $GEMS; do gem push "$gem"; done
+
+      - name: Tag + GitHub release from the changelog page
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false ]; then
+            echo "$TAG is already released"
+            exit 0
+          fi
           bin/changelog-notes "$TAG" > release-notes.md
+          # Creates the tag too, on this commit, unless it exists.
           gh release create "$TAG" ruby2html-*.gem --title "$TAG" --target "$GITHUB_SHA" --notes-file release-notes.md
