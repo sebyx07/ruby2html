@@ -154,10 +154,11 @@ RSpec.describe Ruby2html::SourceLocations do
     end
 
     it 'finds the end tag after an element without content in an <svg>' do
-      ['<svg><title/></svg>', '<svg><style /><script href="x"/></svg>', '<svg><title>a</title><g/></svg>'].each do |html|
+      ['<svg><title/></svg>', '<svg><style /><script href="x"/></svg>', '<svg><title>a</title><g/></svg>', '<svg/>', '<math><style/></math>'].each do |html|
         expect(call(["<body>#{html}</body>"], headers).last.join).to match(%r{\A<body>#{Regexp.escape(html)}<script src=[^>]*></script></body>\z}), html
       end
-      expect(call(['<textarea/></body>'], headers).last).to eq(['<textarea/></body>']) # only there
+      # Only there: elsewhere browsers ignore the slash. An <svg> left open could hold anything.
+      ['<textarea/></body>', '<body><script />const text = "</body>";</script>', '<title/></body>', '<svg><title/></body>'].each { |html| expect(call([html], headers).last).to eq([html]) }
     end
 
     it 'finds the end tag after markup a browser forgives' do

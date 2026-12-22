@@ -50,16 +50,6 @@ module Ruby2html
           @current_template.nil? && !@__r2h_own && controller.nil?
         end
 
-        # For the gems that still use it: it swaps the buffer, which tags don't write to.
-        # What the block writes to +buffer+ itself has to land between them.
-        def with_output_buffer(buffer = nil, &block)
-          return super unless (around = OutputBridge.around(@output_buffer))
-
-          buffer ||= ActionView::OutputBuffer.new
-          around.capture { ActionView::OutputBuffer === buffer ? around.lend(buffer, &block) : __r2h_fill(buffer, around, &block) }
-          buffer
-        end
-
         # A view whose buffer may be replaced: this one, or a copy if other threads or
         # fibers may be using it. The copy of a shared view has nothing that a render
         # changes, or one user's content shows up in the page of the next.
@@ -75,15 +65,6 @@ module Ruby2html
             @_cycles = {} # cycle
           end
           copy
-        end
-
-        # Runs the block with +string+ as the output buffer.
-        def __r2h_fill(string, around, &block)
-          @output_buffer = filling = StringBuffer.new(string, around, block)
-          yield
-        ensure
-          filling&.flush
-          @output_buffer = around
         end
 
         # Another view of the same request, to use at the same time.

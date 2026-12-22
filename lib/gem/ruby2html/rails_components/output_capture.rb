@@ -46,12 +46,12 @@ module Ruby2html
         def capturing(block)
           return unless block
 
-          proc { |*yielded| capture_output(*yielded.map! { |arg| block_arg(arg) }, &block) }
+          proc { |*yielded| capture_output(*yielded.map! { |arg| block_arg(arg) }, &block) }.ruby2_keywords
         end
 
         # Same rule as ActionView's capture: markup wins, otherwise the block's
         # return value is used (Rails escapes it if unsafe).
-        def capture_output(*args)
+        ruby2_keywords def capture_output(*args)
           value = nil
           written = OutputCapture.cut(@render.current_output) { value = yield(*args) }
           written.empty? ? value : written.html_safe

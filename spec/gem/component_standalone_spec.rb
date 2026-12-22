@@ -88,6 +88,17 @@ RSpec.describe Ruby2html::Component do
     expect(page).to eq('<hr><div>called</div><div>bare</div>')
   end
 
+  it 'passes on the keywords the template yields' do
+    page = +''
+    callable = Class.new { define_method(:call) { |*args, item: nil| page << [args, item].inspect } }.new
+    list = stub_const('ListComponent', Class.new(described_class) { def view_template = ul { yield 1, item: 2 } })
+    list.new.render_into(page, nil, callable)
+    expect(page).to eq('<ul>[[1], 2]</ul>')
+    expect(list.new.render_in { |n, item:| "#{n}#{item}" }).to eq('<ul>12</ul>')
+    expect(component { render(ListComponent.new) { |n, item:| b n; i item }; plain capture(3, item: 4) { |n, item:| u n + item } }.render_in).to eq('<ul><b>1</b><i>2</i></ul><u>7</u>')
+    expect(component { render(ListComponent.new) { |_, options| b options.class } }.render_in).to eq('<ul><b>Hash</b></ul>')
+  end
+
   # As components took their content as a String before there was #capture.
   describe 'a component that writes to another String while it emits its content' do
     before do

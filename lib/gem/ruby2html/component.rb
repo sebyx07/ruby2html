@@ -176,7 +176,7 @@ module Ruby2html
 
     # The block's markup, html_safe, instead of writing it to the page. A String
     # returned by a block that wrote nothing is escaped, as in Rails.
-    def capture(*args, &block)
+    ruby2_keywords def capture(*args, &block)
       return helpers.capture(*args, &block) if @__r2h_helpers || @current_output.nil?
 
       markup = RailsComponents::OutputCapture.cut(@current_output) { __r2h_emit(block, *args) }
@@ -227,7 +227,7 @@ module Ruby2html
         next component(markup) unless markup.empty?
 
         plain(value) if value.is_a?(String)
-      end
+      end.ruby2_keywords # for `yield item: 1`, without a Hash when there are none
     end
 
     private
@@ -244,12 +244,12 @@ module Ruby2html
           next plain(view_context.capture(*args, &block)) if page.nil? || page.equal?(@current_output)
 
           plain(__r2h_write_to(page) { view_context.capture(*args, &block) })
-        end
+        end.ruby2_keywords
       end
 
       # The same for an object that only has to have +call+ (a BasicObject has nothing else).
       def __r2h_callable_content(callable)
-        ->(*args) { callable.call(*args) }
+        ->(*args, **options, &block) { callable.call(*args, **options, &block) }
       end
 
       # The block can call this component's tags, those of the code around and of
@@ -265,7 +265,7 @@ module Ruby2html
 
       # Runs a block of tags in place. A String it returns without writing
       # anything is its (escaped) content.
-      def __r2h_emit(block, *args)
+      ruby2_keywords def __r2h_emit(block, *args)
         size = @current_output.bytesize
         value = block.call(*args)
         plain(value) if value.is_a?(String) && @current_output.bytesize == size

@@ -174,6 +174,15 @@ RSpec.describe Ruby2html::Component do
     expect(render_template(page)).to match(%r{\A<i>0</i>#{box}<i>9</i>\z})
   end
 
+  it 'yields keywords to its block' do
+    stub_const('ItemComponent', Class.new(described_class) { def view_template = ul { yield 1, item: 2 } })
+    expect(render_source('render(ItemComponent.new) { |n, item:| b n; i item }')).to eq('<ul><b>1</b><i>2</i></ul>')
+    # ERB gets them through ActionView's capture, which forwards none before Rails 8.1.
+    if view.method(:capture).parameters.any? { |type, _name| type == :keyrest }
+      expect(view.render(inline: '<%= render(ItemComponent.new) do |n, item:| %><b><%= n %></b><i><%= item %></i><% end %>')).to eq('<ul><b>1</b><i>2</i></ul>')
+    end
+  end
+
   it 'asks render? with the helpers at hand' do
     stub_const('GuardedComponent', Class.new(described_class) do
       def render? = helpers.content_for?(:guard)

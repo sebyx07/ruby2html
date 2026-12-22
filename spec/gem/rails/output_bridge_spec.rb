@@ -111,44 +111,31 @@ RSpec.describe 'Rails helpers around ruby2html tags' do
     end
   end
 
-  it 'gives the buffer of with_output_buffer the tags of its block, in order' do
-    html = render_source("div { x = with_output_buffer { concat '<'; b 'y'; plain capture { i 'z' } }; p x.class.name; plain x }")
-    expect(html).to eq('<div><p>ActionView::OutputBuffer</p>&lt;<b>y</b><i>z</i></div>')
+  # Not public in Rails, and not made to see tags: #capture is.
+  it 'leaves with_output_buffer to ActionView: it gets what concat writes, tags go to the page' do
+    block = "{ concat '<'; b 1; buffer << 'x' }"
+    { 'ActionView::OutputBuffer.new' => '&lt;x', "+'0'" => '0&lt;x' }.each do |buffer, text|
+      code = "buffer = #{buffer}; text = with_output_buffer(buffer) #{block}; i text; concat '|'"
+      expect(render_source(code)).to eq("<b>1</b><i>#{text}</i>|")
+      expect(render_source("plain content_tag(:p) { #{code} }")).to eq("<p><b>1</b><i>#{text}</i>|</p>")
+      component = stub_const('BufferComponent', Class.new(Ruby2html::Component) { class_eval("def view_template = (#{code.gsub(/concat|with_/, 'helpers.\\0')})", __FILE__, __LINE__) })
+      expect(view.render(component.new)).to eq("<b>1</b><i>#{text}</i>|")
+    end
+    expect(render_source("with_output_buffer(output_buffer) { concat 'a'; b 1 }; concat 'c'")).to eq('a<b>1</b>c')
   end
 
-  it 'keeps what the block of with_output_buffer writes to the buffer it was given in order, too' do
-    code = "buffer = ActionView::OutputBuffer.new; buffer << 'pre'; x = with_output_buffer(buffer) { buffer << '<'; concat 'b'; %s; buffer.safe_concat('d') }"
-    expect(render_source("#{format(code, "i 'c'")}; plain x; p x.equal?(buffer); buffer << 'e'; plain buffer")).to eq('pre&lt;b<i>c</i>d<p>true</p>pre&lt;b<i>c</i>de')
-    expect(render_template({ 'spec/show.html.rb' => "div { render 'spec/erb' }", 'spec/_erb.html.erb' => "<% #{format(code, "concat 'c'")} %><%= x %>|" })).to eq('<div>pre&lt;bcd|</div>')
-  end
-
-  # Without a buffer of its own, ActionView writes straight to it.
-  it 'leaves in the buffer of with_output_buffer what the block wrote before it raised or broke off' do
-    ['ActionView::OutputBuffer.new', "+''"].each do |buffer|
-      ["raise 'x'", 'break'].each do |exit|
-        html = render_source("buffer = #{buffer}; begin; with_output_buffer(buffer) { buffer << 'a'; concat 'b'; i 1; #{exit} }; rescue RuntimeError; end; buffer << 'c'; b 2; plain buffer.to_s.html_safe")
-        expect(html).to eq('<b>2</b>ab<i>1</i>c'), [buffer, exit].inspect
-      end
+  it 'has the page back after a with_output_buffer that raised or broke off' do
+    ["with_output_buffer { b 1; raise 'x' }", 'with_output_buffer { b 1; break }', "with_output_buffer(''.freeze) { b 1; concat 'x' }"].each do |code|
+      expect(render_source("begin; #{code}; rescue RuntimeError; end; concat 'c'; plain content_tag(:p) { i 2 }")).to eq('<b>1</b>c<p><i>2</i></p>'), code
     end
   end
 
-  describe 'with_output_buffer with a String' do
-    { "+'0'" => [String, '0<1<2><b>&</b>3'], "ActiveSupport::SafeBuffer.new('0')" => [ActiveSupport::SafeBuffer, '0&lt;1&lt;2&gt;<b>&</b>3'] }.each do |buffer, (type, text)|
-      it "gets what concat writes to it, in order and escaped as Rails does (#{buffer})" do
-        code = "buffer = #{buffer}; x = with_output_buffer(buffer) { concat '<1'; buffer << '<2>'; safe_concat '<b>&</b>'; buffer << '3' }; facts = [x.equal?(buffer), x.class, x.to_str].inspect"
-        expected = ERB::Util.html_escape([true, type, text].inspect)
-        expect(erb("<% #{code} %><%= facts %>")).to eq(expected)
-        expect(render_source("#{code}; plain facts")).to eq(expected)
-        expect(render_template({ 'spec/show.html.rb' => "div { render 'spec/erb' }", 'spec/_erb.html.erb' => "<% #{code} %><%= facts %>" })).to eq("<div>#{expected}</div>")
-      end
-    end
-
-    it 'gets the tags, helpers and captures between those, too' do
-      code = "x = with_output_buffer(+'') { b 1; concat 'a'; plain content_tag(:p) { i 2; concat 'c' }; link_to('/') { u 3 }; concat capture { concat 'd'; s 4 }; %s; render 'spec/part'; concat 'e'; em 5 }; h1 6; plain x.html_safe"
-      form = "form_with(url: '/') { |f| f.label :q; concat 'f' }"
-      html = render_template({ 'spec/show.html.rb' => format(code, form), 'spec/_part.html.rb' => "q 'part'" })
-      expect(html).to match(%r{\A<h1>6</h1><b>1</b>a<p><i>2</i>c</p><a href="/"><u>3</u></a>d<s>4</s><form[^>]*><label for="q">Q</label>f</form><q>part</q>e<em>5</em>\z})
-    end
+  it 'passes on the keywords a helper gives the block' do
+    stub_const('ItemHelper', Module.new { def item_box(&block) = content_tag(:p, block.call(1, item: 2)) })
+    Ruby2html.register_output_helper(:item_box)
+    controller = template_controller('spec/show.html.rb' => 'item_box { |n, item:| b n; i item }')
+    controller.helper(ItemHelper)
+    expect(controller.render(template: 'spec/show')).to eq('<p><b>1</b><i>2</i></p>')
   end
 
   it 'leaves a renderer used directly its own form' do
