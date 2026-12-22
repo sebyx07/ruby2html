@@ -1,0 +1,13 @@
+require "rails_helper"
+
+<% module_namespacing do -%>
+RSpec.describe <%= class_name %>Component do
+  include Ruby2html::TestHelpers
+
+  it "renders its attributes and content" do
+    html = render_component(<%= component_call %>) { em "content" }
+
+    expect(html).to include(<%= [*expected_texts, "<em>content</em>"].map(&:inspect).join(", ") %>)
+  end
+end
+<% end -%>

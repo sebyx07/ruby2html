@@ -1,0 +1,11 @@
+# Be sure to restart your server when you modify this file.
+
+# `bin/rails generate` writes .html.rb views for controllers, scaffolds and mailers.
+Rails.application.config.generators.template_engine :ruby2html
+
+# Helpers that return HTML and should write it where they are called in ruby2html code, as
+# link_to and form_with do. Without this, write `plain icon(:add)`.
+# Ruby2html.register_output_helper :icon
+
+# Indent the HTML of every page in development. Needs the htmlbeautifier gem.
+# Rails.application.config.middleware.use Ruby2html::HtmlBeautifierMiddleware if Rails.env.development?

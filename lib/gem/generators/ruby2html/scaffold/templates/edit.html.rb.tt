@@ -1,0 +1,13 @@
+content_for :title, "Editing <%= human_name.downcase %>"
+
+h1 "Editing <%= human_name.downcase %>"
+
+render "form", <%= singular_table_name %>: @<%= singular_table_name %>
+
+br
+
+div do
+  link_to "Show this <%= human_name.downcase %>", <%= model_resource_name(prefix: "@") %>
+  plain " | "
+  link_to "Back to <%= human_name.pluralize.downcase %>", <%= index_helper(type: :path) %>
+end

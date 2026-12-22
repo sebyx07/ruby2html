@@ -1,0 +1,119 @@
+# frozen_string_literal: true
+
+require 'find'
+
+module Ruby2html
+  class Linter
+    # The files below some paths: which of them have ruby2html code, and what
+    # only shows across files (component base classes, registered helpers).
+    # Files are matched as bytes first and parsed only when they can matter.
+    class Project
+      COMPONENT = /Ruby2html::Component\b/n
+      # A renderer block. (A miss would only skip a file, so match generously.)
+      RENDERER_BLOCK = /\bhtml\b[ \t]*(?:\(|\{|do\b)|\bRender\b\s*\.\s*new\b/n
+      REGISTRATION = /\bregister_output_helper\b/n
+      DECLARATION = /^[ \t]*(?:class|module)[ \t]+(?:\w+::)*(\w+)(?:[ \t]*<[ \t]*(?:::)?(?:\w+::)*(\w+))?/n
+
+      attr_reader :types, :output_helpers
+
+      # +config+: a directory to look for register_output_helper calls in.
+      def initialize(paths, config: 'config')
+        # Other files than Ruby's are left out, so a list of changed files will do.
+        @files = paths.flat_map { |path| File.directory?(path) ? ruby_files(path) : [path] }.uniq.select { |path| path.end_with?('.rb') }
+        @types = TypeIndex.new
+        @output_helpers = []
+        @relevant = Set.new
+        @declaring = Hash.new { |files, name| files[name] = Set.new }
+        @subclassing = Hash.new { |files, name| files[name] = Set.new }
+        @files.each { |path| scan(path) }
+        ruby_files(config).each { |path| read_registrations(path) } if File.directory?(config)
+        index_components if @components
+      end
+
+      def read(path)
+        File.read(path, encoding: 'BOM|UTF-8')
+      end
+
+      # The files to lint, in path order.
+      def files
+        @files.select { |path| @relevant.include?(path) }
+      end
+
+      def size
+        @files.size
+      end
+
+      private
+        def ruby_files(directory)
+          files = []
+          Find.find(directory) do |path|
+            name = File.basename(path)
+            if path != directory && (name.start_with?('.') || SKIPPED_DIRECTORIES.include?(name))
+              Find.prune
+            elsif name.end_with?('.rb') && File.file?(path)
+              files << path.delete_prefix('./')
+            end
+          end
+          files
+        end
+
+        def scan(path)
+          bytes = File.binread(path)
+          return @relevant << path if Linter.template?(path)
+
+          @relevant << path if RENDERER_BLOCK.match?(bytes)
+          if COMPONENT.match?(bytes)
+            @components = true
+            @relevant << path
+          end
+          read_registrations(path, bytes)
+          bytes.scan(DECLARATION) do |name, superclass|
+            @declaring[name] << path
+            @subclassing[superclass] << path if superclass
+          end
+        end
+
+        # From the subclasses of a `Component` to theirs, and so on, then the
+        # modules they mix in. Matched by the last part of the name, so this may
+        # parse too much; TypeIndex resolves the names exactly.
+        def index_components
+          parsed = Set.new
+          names = ['Component']
+          until names.empty?
+            files = @subclassing.fetch(names.shift, []).reject { |path| parsed.include?(path) }
+            files.each { |path| index(path, parsed) }
+            names.concat(files.flat_map { |path| subclasses_in(path) })
+          end
+          loop do
+            files = @types.missing_mixins.flat_map { |name| @declaring.fetch(name, []).to_a }.uniq.reject { |path| parsed.include?(path) }
+            break if files.empty?
+
+            files.each { |path| index(path, parsed) }
+          end
+        end
+
+        def index(path, parsed)
+          parsed << path
+          @types.add(Prism.parse(read(path)).value)
+          @relevant << path
+        end
+
+        def subclasses_in(path)
+          File.binread(path).scan(DECLARATION).filter_map { |name, superclass| name if superclass }
+        end
+
+        def read_registrations(path, bytes = File.binread(path))
+          return unless REGISTRATION.match?(bytes)
+
+          registrations(Prism.parse(read(path)).value) do |argument|
+            @output_helpers << argument.unescaped.to_sym if argument.is_a?(Prism::SymbolNode) || argument.is_a?(Prism::StringNode)
+          end
+        end
+
+        def registrations(node, &block)
+          node.arguments&.arguments&.each(&block) if node.is_a?(Prism::CallNode) && node.name == :register_output_helper
+          node.compact_child_nodes.each { |child| registrations(child, &block) }
+        end
+    end
+  end
+end

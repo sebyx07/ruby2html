@@ -1,0 +1,3 @@
+# Base class of the app's ruby2html components: methods defined here are available in all of them.
+class ApplicationComponent < Ruby2html::Component
+end

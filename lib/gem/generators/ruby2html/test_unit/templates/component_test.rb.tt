@@ -1,0 +1,15 @@
+require "test_helper"
+
+<% module_namespacing do -%>
+class <%= class_name %>ComponentTest < ActiveSupport::TestCase
+  include Ruby2html::TestHelpers
+
+  test "renders its attributes and content" do
+    html = render_component(<%= component_call %>) { em "content" }
+
+<% [*expected_texts, "<em>content</em>"].each do |text| -%>
+    assert_includes html, <%= text.inspect %>
+<% end -%>
+  end
+end
+<% end -%>

@@ -1,0 +1,17 @@
+div id: dom_id(<%= singular_name %>) do
+<% attributes.reject(&:password_digest?).each_with_index do |attribute, index| -%>
+<%= "\n" if index.positive? -%>
+  div do
+    strong "<%= attribute.human_name %>: "
+<% if attribute.attachment? -%>
+    link_to <%= singular_name %>.<%= attribute.column_name %>.filename, <%= singular_name %>.<%= attribute.column_name %> if <%= singular_name %>.<%= attribute.column_name %>.attached?
+<% elsif attribute.attachments? -%>
+    <%= singular_name %>.<%= attribute.column_name %>.each do |<%= attribute.singular_name %>|
+      div { link_to <%= attribute.singular_name %>.filename, <%= attribute.singular_name %> }
+    end
+<% else -%>
+    plain <%= singular_name %>.<%= attribute.column_name %>
+<% end -%>
+  end
+<% end -%>
+end
