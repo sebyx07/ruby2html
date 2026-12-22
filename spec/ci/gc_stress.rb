@@ -65,6 +65,7 @@ RSpec.describe 'Ruby2html::Native under GC stress' do
   bad_name = object_with { 'long name ' * 70 }
   utf16 = object_with { ('é & <' * 110).encode(Encoding::UTF_16LE) }
   binary = object_with { ('é & <' * 110).b }
+  markup = ->(start, stop = '') { "#{start}#{'m' * 700}#{stop}".freeze }
 
   {
     'text content' => -> { div text },
@@ -75,7 +76,13 @@ RSpec.describe 'Ruby2html::Native under GC stress' do
     'plain' => -> { plain text },
     'component' => -> { component text },
     'html_comment' => -> { html_comment text },
-    'custom_element' => -> { custom_element(name.to_s, text, title: text) },
+    'custom_element' => -> { custom_element(['x', 'el'].join('-'), text, title: text) },
+    'custom_element with a block' => -> { custom_element(['x', 'el'].join('-'), title: text) { text.to_s } },
+    'an invalid element name' => -> { custom_element(bad_name, text, title: text) },
+    'compiled markup' => -> { __r2h_html(markup.('<p>')) },
+    'a compiled tag' => -> { __r2h_tag(markup.('</p>'), text.to_s, markup.('<p>', ' id="'), :id, text.to_s, markup.('" ', ' title="'), :title, 1, markup.('">')) },
+    'a compiled tag by the attribute rules' => -> { __r2h_tag(markup.('</p>'), text, markup.('<p>', ' id="'), :id, [text], markup.('" ', ' data="'), :data, { name => text }, markup.('">')) },
+    'a compiled tag with a block' => -> { __r2h_tag(markup.('</p>'), nil, markup.('<p>', ' id="'), :id, utf16.to_s, markup.('">')) { text.to_s } },
     'svg' => -> { svg { |s| s.path(d: text) } },
     'an attribute value' => -> { div title: text },
     'a transcoded attribute value' => -> { div title: utf16.to_s },

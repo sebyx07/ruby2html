@@ -14,6 +14,7 @@ VALUE r2h_utf8_compatible(VALUE str);
 void r2h_append_escaped(VALUE buf, VALUE str);
 void r2h_append_escaped_wrapped(VALUE buf, const char *before, long before_len, VALUE str,
                                 const char *after, long after_len);
+void r2h_append_escaped_between(VALUE buf, VALUE before, long skip, VALUE str, VALUE after);
 void r2h_append_raw(VALUE buf, VALUE str);
 
 /* attributes.c */

@@ -293,24 +293,56 @@ VALUE r2h_utf8_compatible(VALUE str)
 }
 
 /*
+ * Markup around escaped text: len bytes at ptr, which no GC moves, or when str
+ * is set its bytes from skip on. Those are looked up when they are copied,
+ * because making room can run the GC (see grow).
+ */
+typedef struct {
+    const char *ptr;
+    VALUE str; /* 0: none */
+    long skip;
+    long len;
+} markup;
+
+static inline void copy_markup(char *out, const markup *m)
+{
+    if (m->len) memcpy(out, m->str ? RSTRING_PTR(m->str) + m->skip : m->ptr, (size_t)m->len);
+}
+
+/*
  * Appends before + escaped(str) + after with a single buffer reservation:
  * a whole `<li>text</li>` costs one capacity check instead of three.
  */
-void r2h_append_escaped_wrapped(VALUE buf, const char *before, long before_len, VALUE str,
-                                const char *after, long after_len)
+static inline void append_wrapped(VALUE buf, const markup before, VALUE str, const markup after)
 {
     str = r2h_utf8_compatible(str);
     /* Growing buf would free the bytes we are reading if they are the same string. */
     if (str == buf) str = rb_str_dup(str);
 
-    const long len = RSTRING_LEN(str), reserve = R2H_ESCAPE_ROOM + after_len;
+    const long len = RSTRING_LEN(str), reserve = R2H_ESCAPE_ROOM + after.len;
     check_escaped_size(len);
-    char *out = r2h_buf_reserve(buf, before_len + len + reserve);
-    if (before_len) memcpy(out, before, (size_t)before_len);
-    out = escape_into(buf, out + before_len, str, len, reserve);
-    if (after_len) memcpy(out, after, (size_t)after_len);
-    r2h_buf_commit(buf, out + after_len);
+    char *out = r2h_buf_reserve(buf, before.len + len + reserve);
+    copy_markup(out, &before);
+    out = escape_into(buf, out + before.len, str, len, reserve);
+    copy_markup(out, &after);
+    r2h_buf_commit(buf, out + after.len);
     RB_GC_GUARD(str);
+}
+
+/* before and after are static, or on the C stack. */
+void r2h_append_escaped_wrapped(VALUE buf, const char *before, long before_len, VALUE str,
+                                const char *after, long after_len)
+{
+    append_wrapped(buf, (markup){ before, 0, 0, before_len }, str, (markup){ after, 0, 0, after_len });
+}
+
+/* The same between two frozen Strings: before without its first skip bytes, and after, which may be nil. */
+void r2h_append_escaped_between(VALUE buf, VALUE before, long skip, VALUE str, VALUE after)
+{
+    append_wrapped(buf, (markup){ NULL, before, skip, RSTRING_LEN(before) - skip }, str,
+                   (markup){ NULL, after, 0, NIL_P(after) ? 0 : RSTRING_LEN(after) });
+    RB_GC_GUARD(before);
+    RB_GC_GUARD(after);
 }
 
 void r2h_append_escaped(VALUE buf, VALUE str)
@@ -322,12 +354,7 @@ void r2h_append_raw(VALUE buf, VALUE str)
 {
     str = r2h_utf8_compatible(str);
     if (str == buf) str = rb_str_dup(str);
-
-    const long len = RSTRING_LEN(str);
-    char *const out = r2h_buf_reserve(buf, len);
-    memcpy(out, RSTRING_PTR(str), (size_t)len); /* read after the reserve: see grow */
-    r2h_buf_commit(buf, out + len);
-    RB_GC_GUARD(str);
+    r2h_buf_cat_str(buf, str, 0, RSTRING_LEN(str));
 }
 
 /*

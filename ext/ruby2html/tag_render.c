@@ -147,8 +147,7 @@ static void validate_tag_name(VALUE name)
     if (valid) return;
 
     /* Labelled UTF-8 like the output, whatever the name's encoding was. */
-    VALUE shown = rb_utf8_str_new(p, len);
-    RB_GC_GUARD(name);
+    VALUE shown = r2h_utf8_copy(name, 0, len);
     rb_raise(rb_eArgError, "invalid tag name: %+" PRIsVALUE, shown);
 }
 

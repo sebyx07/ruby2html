@@ -8,7 +8,8 @@
  *   __r2h_tag(close, content, fragment, key, value, ..., fragment) { ... }
  *       a tag with something dynamic: attribute values, content or a block
  *
- * Fragments are literal markup, written between the dynamic values:
+ * Fragments are literal markup, UTF-8 and frozen (TemplateCompiler writes them
+ * with String#dump), copied as they are between the dynamic values:
  *
  *   a 'Home', href: url, class: 'nav'
  *   __r2h_tag(nil, nil, '<a href="', :href, url, '" class="nav">Home</a>')
@@ -39,23 +40,21 @@ static VALUE append_dynamic_attributes(VALUE data)
 
     for (int i = 0; i < tag->count; i += 3) {
         VALUE fragment = tag->parts[i], key = tag->parts[i + 1], value = tag->parts[i + 2];
-        const char *p = RSTRING_PTR(fragment) + tag->skip;
         const long len = RSTRING_LEN(fragment) - tag->skip;
 
         /* buf as its own attribute: what it holds depends on the exact order of the writes. */
         if (RB_TYPE_P(value, T_STRING) && value != buf) {
-            r2h_append_escaped_wrapped(buf, p, len, value, NULL, 0);
+            r2h_append_escaped_between(buf, fragment, tag->skip, value, Qnil);
             tag->skip = 0;
         } else if (FIXNUM_P(value)) {
-            r2h_buf_cat(buf, p, len);
+            r2h_buf_cat_str(buf, fragment, tag->skip, len);
             r2h_append_long(buf, FIX2LONG(value));
             tag->skip = 0;
         } else {
-            r2h_buf_cat(buf, p, len - (RSTRING_LEN(rb_sym2str(key)) + 3));
+            r2h_buf_cat_str(buf, fragment, tag->skip, len - (RSTRING_LEN(rb_sym2str(key)) + 3));
             r2h_append_attribute(buf, key, value);
             tag->skip = 1;
         }
-        RB_GC_GUARD(fragment);
     }
     return Qnil;
 }
@@ -121,24 +120,21 @@ static VALUE native_compiled_tag(int argc, VALUE *argv, VALUE self)
 
     if (tag.count) append_start_tag(&tag);
 
-    const char *p = RSTRING_PTR(last) + tag.skip;
     const long len = RSTRING_LEN(last) - tag.skip;
 
     if (rb_block_given_p()) {
-        r2h_buf_cat(buf, p, len);
+        r2h_buf_cat_str(buf, last, tag.skip, len);
         const long before = RSTRING_LEN(buf);
         VALUE result = rb_yield_values2(0, NULL);
         if (RSTRING_LEN(buf) == before) r2h_append_block_result(buf, result);
     } else if (!NIL_P(close) && is_plain_text(content, buf)) {
-        r2h_append_escaped_wrapped(buf, p, len, content, RSTRING_PTR(close), RSTRING_LEN(close));
+        r2h_append_escaped_between(buf, last, tag.skip, content, close);
         close = Qnil;
     } else {
-        r2h_buf_cat(buf, p, len);
+        r2h_buf_cat_str(buf, last, tag.skip, len);
         r2h_append_text(buf, content);
     }
-    if (!NIL_P(close)) r2h_buf_cat(buf, RSTRING_PTR(close), RSTRING_LEN(close));
-    RB_GC_GUARD(close);
-    RB_GC_GUARD(last);
+    if (!NIL_P(close)) r2h_buf_cat_str(buf, close, 0, RSTRING_LEN(close));
     RB_GC_GUARD(buf);
     return Qnil;
 }

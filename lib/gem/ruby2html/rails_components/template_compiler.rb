@@ -77,8 +77,9 @@ module Ruby2html
           # more, Ruby reports the syntax error that it is, and no blank page is rendered.
           return Result.new("#{source}\nend", false) if parsed.value.statements.body.size > 1
 
-          # Folded markup is UTF-8, as the page is.
-          optimize &&= source.encoding == Encoding::UTF_8 || source.ascii_only?
+          # Folded markup is UTF-8, as the page is. In any other encoding even ASCII-only
+          # source can hold other text: "\xC3\xA9" is one character here, two in ISO-8859-1.
+          optimize &&= source.encoding == Encoding::UTF_8 || source.encoding == Encoding::US_ASCII
           stamp = SourceStamp.new(source_path) if source_path
           collector = Collector.new(renderer_methods, code, folder: optimize ? TagFolder.new(renderer_methods, stamp) : nil, stamp:)
           parsed.value.statements.body.first.body&.accept(collector)
@@ -107,10 +108,11 @@ module Ruby2html
         def translate_spot(spot, source, header)
           lines = source.lines
           first, last = spot.values_at(:first_lineno, :last_lineno).map { |number| number - header }
-          line = lines[first - 1].to_s.b
-          compiled = spot[:script_lines][spot[:first_lineno] - 1].b.byteslice(0, spot[:last_column])
-          start = (0..spot[:first_column]).find { |offset| line.include?(compiled.byteslice(offset..)) }
-          stop = line.index(compiled.byteslice(start..)) + compiled.bytesize - start if start && first == last
+          compiled = spot[:script_lines].join
+          # A shorthand (`title:`) is code only once it is compiled, hence the second try.
+          stop = [[code_only(compiled), code_only(source)], [compiled, source]].filter_map do |from, to|
+            locate(from.b.lines[spot[:first_lineno] - 1], spot, to.b.lines[first - 1].to_s)
+          end.first if first == last
           spot.merge(first_lineno: first, last_lineno: last, script_lines: lines, snippet: lines[first - 1],
                      first_column: stop ? stop - (spot[:last_column] - spot[:first_column]) : 0, last_column: stop || 0)
         end
@@ -126,6 +128,40 @@ module Ruby2html
         end
 
         private
+          # Where the highlighted part of +compiled+ ends in +line+, or nil. Of several
+          # places it is the one with as many like it to its right: what folding takes
+          # out of a line, the name of a tag, stands to the left of the tag's values.
+          def locate(compiled, spot, line)
+            start = (0..spot[:first_column]).find { |offset| line.include?(compiled.byteslice(offset...spot[:last_column])) }
+            return unless start
+
+            text = compiled.byteslice(start...spot[:last_column])
+            later = occurrences(compiled, text).count { |offset| offset > start }
+            places = occurrences(line, text)
+            (places[-1 - later] || places.first) + text.bytesize
+          end
+
+          def occurrences(line, text)
+            (0..line.bytesize - text.bytesize).select { |offset| line.byteslice(offset, text.bytesize) == text }
+          end
+
+          # +code+ with every byte of its strings, symbols, keys and comments blanked:
+          # folding moves and rewrites literals.
+          def code_only(code)
+            return code unless available?
+
+            bytes = code.b
+            previous = nil
+            Prism.lex(code).value.each do |token, _state|
+              if %i[STRING_CONTENT LABEL COMMENT].include?(token.type) || previous == :SYMBOL_BEGIN
+                offset = token.location.start_offset
+                bytes[offset, token.value.bytesize] = token.value.b.gsub(/[^\n]/n, "\0")
+              end
+              previous = token.type
+            end
+            bytes
+          end
+
           # ActionView evaluates a template as the body of a method, so it is
           # parsed as one: `yield` (every layout) is invalid anywhere else,
           # and a top-level `next`, valid in the closure strategy only, has to

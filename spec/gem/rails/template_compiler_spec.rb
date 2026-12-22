@@ -392,6 +392,11 @@ RSpec.describe Ruby2html::RailsComponents::TemplateCompiler do
     it 'leaves a source that is not UTF-8 alone' do
       source = "p 'Ã©', class: 'x'".encode(Encoding::ISO_8859_1) # whose bytes are also UTF-8, for é
       expect(described_class.compile(source).source).to eq("__r2h_renderer.p 'Ã©', class: 'x'".encode(Encoding::ISO_8859_1))
+
+      # ASCII only, but "\xC3\xA9" is two characters in it.
+      source = %q(p "\xC3\xA9", class: 'x').encode(Encoding::ISO_8859_1)
+      expect(described_class.compile(source).source).to eq("__r2h_renderer.#{source}".encode(Encoding::ISO_8859_1))
+      expect(described_class.compile(source.encode(Encoding::US_ASCII)).source).to include('__r2h_html')
     end
   end
 
@@ -413,6 +418,27 @@ RSpec.describe Ruby2html::RailsComponents::TemplateCompiler do
       expect(highlighted(source, '.nope', lineno: 2)).to eq([17, 22])
       expect(highlighted(source, '.no', lineno: 4)).to eq([8, 11])
       expect(highlighted('p url.a, id: url.b, class: title.a', 'title.a')).to eq([27, 34])
+    end
+
+    it 'is the occurrence that failed, not the first one like it' do
+      {
+        "div id: x.shift.nme, title: x.shift.nme, 'x.shift.nme': 1 do x.shift.nme end" => ['x.shift.nme', [8, 28, 61]],
+        "p 'x.shift.nme', id: x.shift.nme #x.shift.nme" => ['x.shift.nme', [21]],
+        'v :"x.shift.nme", x.shift.nme' => ['x.shift.nme', [18]],
+        'title title, id: 1' => ['title', [6]], # the first is the tag
+        'p id: 1, title: title, class: title' => ['title', [16, 30]]
+      }.each do |source, (text, columns)|
+        compiled = CompiledTemplate.compile(source)
+        spots = compiled.to_enum(:scan, /(?<=[( ])#{Regexp.escape(text)}(?=[) ,]|\z)/).map do
+          { first_lineno: 2, last_lineno: 2, script_lines: ["def x\n", compiled], snippet: compiled,
+            first_column: Regexp.last_match.begin(0), last_column: Regexp.last_match.end(0) }
+        end
+        expect(spots.map { |spot| described_class.translate_spot(spot, source, 1)[:first_column] }).to eq(columns), source
+      end
+    end
+
+    it 'finds a shorthand value' do
+      expect(highlighted('v(title:)', 'title')).to eq([2, 7])
     end
 
     it 'is no part of the line when the template has no such text, or it spans lines' do

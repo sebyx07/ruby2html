@@ -21,7 +21,7 @@ Rules for everything under `ext/`. Root invariants (parity, escaping, no `Object
 ## Rules
 
 - **Mirror every rule change in `lib/gem/ruby2html/render/pure_ruby.rb`**, in the same change, with a spec that runs on both implementations. A start-tag exception rolls the buffer back to before the tag, on both sides.
-- **GC safety.** A `VALUE` whose `RSTRING_PTR` or internal pointer is used after a call that can allocate or yield (`rb_funcall`, `rb_yield`, `rb_str_*`, `rb_obj_as_string`) needs `RB_GC_GUARD(v)` after its last use. A guard keeps the object, not its bytes: take `RSTRING_PTR` of the source again after anything that allocates. Re-read `RSTRING_PTR(buf)` after anything that can grow `buf`. Use `buffer.h` (`r2h_buf_reserve`, commit); never do `rb_str_set_len` arithmetic by hand.
+- **GC safety.** A `VALUE` whose `RSTRING_PTR` or internal pointer is used after a call that can allocate or yield (`rb_funcall`, `rb_yield`, `rb_str_*`, `rb_obj_as_string`) needs `RB_GC_GUARD(v)` after its last use. A guard keeps the object, not its bytes: take `RSTRING_PTR` of the source again after anything that allocates, making room in `buf` included (`r2h_buf_cat_str` and `r2h_utf8_copy` do). Re-read `RSTRING_PTR(buf)` after anything that can grow `buf`. Use `buffer.h` (`r2h_buf_reserve`, commit); never do `rb_str_set_len` arithmetic by hand.
 - **Hot path.** Intern IDs once at Init, never `rb_intern` or `rb_funcall` in a loop; write straight into the output buffer; precompute sizes.
 - **No new warnings** under `-Wall -Wextra`, with gcc and with clang. CI builds both with `-Werror`. Code is gnu99.
 - **Adding a tag needs no C change** (it is data in `Render::HTML5_TAGS`; skill `add-html-tag`) unless the table passes 200 tags or a name passes 64 chars.

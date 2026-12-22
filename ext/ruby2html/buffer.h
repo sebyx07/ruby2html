@@ -115,7 +115,8 @@ static inline void r2h_buf_commit(VALUE buf, char *end)
 
 /*
  * rb_str_cat, inlined when the bytes fit. When they don't, rb_str_cat also
- * grows geometrically, and allows ptr to point into buf.
+ * grows geometrically, and allows ptr to point into buf. Not for the bytes of
+ * a String, which growing can move: r2h_buf_cat_str.
  */
 static inline void r2h_buf_cat(VALUE buf, const char *ptr, long len)
 {
@@ -130,6 +131,30 @@ static inline void r2h_buf_cat(VALUE buf, const char *ptr, long len)
         }
     }
     rb_str_cat(buf, ptr, len);
+}
+
+/*
+ * Appends the bytes [offset, offset + len) of str, another String than buf.
+ * Making room can run the GC, whose compaction (Ruby 3.2 and 3.3) moves the
+ * bytes of a String into its object if they fit, also when C code holds it.
+ */
+static inline void r2h_buf_cat_str(VALUE buf, VALUE str, long offset, long len)
+{
+    char *const out = r2h_buf_reserve(buf, len);
+
+    memcpy(out, RSTRING_PTR(str) + offset, (size_t)len);
+    r2h_buf_commit(buf, out + len);
+    RB_GC_GUARD(str);
+}
+
+/* A new UTF-8 String of those bytes. str may be the buffer. */
+static inline VALUE r2h_utf8_copy(VALUE str, long offset, long len)
+{
+    VALUE copy = rb_utf8_str_new(NULL, len);
+
+    memcpy(RSTRING_PTR(copy), RSTRING_PTR(str) + offset, (size_t)len);
+    RB_GC_GUARD(str);
+    return copy;
 }
 
 #define R2H_BUF_CAT_LIT(buf, lit) r2h_buf_cat((buf), (lit), (long)(sizeof(lit) - 1))

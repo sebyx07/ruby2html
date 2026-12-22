@@ -262,23 +262,47 @@ end
 # if they fit, a String that C code holds included, and any write can start one.
 # Not with Rails loaded: every full GC takes a hundred times longer.
 RSpec.describe 'Ruby2html::Native and GC compaction', if: Ruby2html.native? && GC.respond_to?(:auto_compact=) && !defined?(Rails) do
-  it 'writes an attribute name whose bytes move meanwhile' do
-    name = Object.new
-    def name.to_s
-      string = +'na_é'
-      string.tr!('é', 'ü') # gives it memory of its own
-      GC.stress = 4 # a full GC at every malloc
-      string
-    end
+  # +text+ in memory of its own, though it would fit in the object.
+  def outside(text)
+    "#{text.chop}é".tap { |string| string.tr!('é', text[-1]) }
+  end
+
+  # What the block writes to a buffer without room for it, with a full GC at every malloc.
+  def write_compacting(fill)
     renderer = Ruby2html::Render.new
-    renderer.current_output = 'x' * 11 # full after `<div`
-    begin
-      GC.auto_compact = true
-      renderer.div(name => true)
-    ensure
-      GC.stress = GC.auto_compact = false
+    renderer.current_output = 'x' * fill
+    GC.auto_compact = true
+    GC.stress = 4
+    yield renderer
+    renderer.current_output.delete_prefix('x' * fill)
+  ensure
+    GC.stress = GC.auto_compact = false
+  end
+
+  it 'writes an attribute name whose bytes move meanwhile' do
+    text = method(:outside)
+    name = Object.new
+    name.define_singleton_method(:to_s) { text.call('na_ü') }
+    expect(write_compacting(11) { |renderer| renderer.div(name => true) }).to eq('<div na_ü></div>')
+  end
+
+  # String#freeze moves the bytes itself, so no compiled template has such markup.
+  it 'writes compiled markup whose bytes move meanwhile' do
+    markup = ->(text) { Kernel.instance_method(:freeze).bind_call(outside(text)) }
+    escapes = '&' * 40
+    {
+      ['</p>', 't', '<p>'] => '<p>t</p>',
+      ['</p>', escapes, '<p>'] => "<p>#{'&amp;' * 40}</p>",
+      ['</p>', :t, '<p>'] => '<p>t</p>',
+      ['</p>', nil, '<p id="', :id, escapes, '">'] => %(<p id="#{'&amp;' * 40}"></p>),
+      [nil, nil, '<p id="', :id, 5, '">'] => '<p id="5">',
+      ['</p>', nil, '<p id="', :id, %w[a b], '">'] => '<p id="a b"></p>'
+    }.each do |arguments, html|
+      [0, 9, 13].each do |fill|
+        moving = arguments.map { |argument| argument.is_a?(String) && argument.include?('p') || argument == '">' ? markup.(argument) : argument }
+        expect(write_compacting(fill) { |renderer| renderer.__r2h_tag(*moving) }).to eq(html)
+      end
     end
-    expect(renderer.current_output).to eq("#{'x' * 11}<div na_ü></div>")
   end
 end
 
