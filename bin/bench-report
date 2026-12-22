@@ -10,7 +10,8 @@
 #   bin/bench-report run OUT.json --skip-rails      # bench/*.rb only
 #   bin/bench-report markdown OUT.json [BASE.json]  # Markdown tables, optional delta vs BASE
 #
-# BENCH_TIME (seconds per ips run, default 1) controls the duration.
+# BENCH_TIME (seconds per ips run, default 1) controls the duration. bin/bench-compare loads this
+# file for bench_process.
 
 require 'json'
 require 'open3'
@@ -21,13 +22,22 @@ require 'tmpdir'
 ROOT = File.expand_path('..', __dir__)
 
 HOOK = <<~'RUBY'
-  # Preloaded into each benchmark process (ruby -r).
+  # Preloaded into each benchmark process (ruby -r), before what RUBYOPT asks for: without the
+  # bundle first, `require 'json'` could activate a newer json than the lockfile has.
+  require 'bundler/setup' if ENV['BUNDLE_GEMFILE']
   require 'json'
   require 'benchmark/ips'
 
   module R2HBenchHook
     RESULTS = []
     BLOCKS = {}
+    LABELS = []
+
+    # R2H_BENCH_ONLY: a case-insensitive regexp on "<script> <label>".
+    def self.skip?(label)
+      only = ENV['R2H_BENCH_ONLY']
+      only && !"#{File.basename($PROGRAM_NAME, '.rb')} #{label}".match?(Regexp.new(only, Regexp::IGNORECASE))
+    end
 
     # Blocks taking |times| run their own loop; give them a single iteration.
     def self.allocations(blk, n = 50)
@@ -50,7 +60,16 @@ HOOK = <<~'RUBY'
     end
 
     module JobHook
+      # The scripts set their own warmup; R2H_BENCH_WARMUP (seconds) wins.
+      def config(opts)
+        warmup = ENV['R2H_BENCH_WARMUP']
+        super(warmup ? opts.merge(warmup: Float(warmup)) : opts)
+      end
+
       def item(label = '', str = nil, &blk)
+        LABELS << label.to_s
+        return if R2HBenchHook.skip?(label)
+
         BLOCKS[label.to_s] = blk if blk
         super
       end
@@ -79,7 +98,8 @@ HOOK = <<~'RUBY'
     if path
       native = defined?(Ruby2html.native?) ? Ruby2html.native? : nil
       File.write(path, JSON.pretty_generate('native' => native, 'peak_rss_kb' => R2HBenchHook.peak_rss_kb,
-                                            'results' => R2HBenchHook::RESULTS))
+                                            'loaded' => $LOADED_FEATURES.grep(%r{/ruby2html(/|\.)}),
+                                            'labels' => R2HBenchHook::LABELS, 'results' => R2HBenchHook::RESULTS))
     end
   end
 RUBY
@@ -116,21 +136,32 @@ def yjit?
   defined?(RubyVM::YJIT) && ENV['BENCH_NO_YJIT'] != '1' ? true : false
 end
 
-def run_bench(script_args, group:, env: {})
+BenchCrashed = Class.new(StandardError)
+
+# Runs one benchmark script in its own process against the gem in root and returns what the hook
+# recorded: 'native', 'peak_rss_kb', 'loaded' (the gem's files), 'labels' (also those R2H_BENCH_ONLY
+# left out) and 'results'.
+def bench_process(script_args, group:, env: {}, root: ROOT)
   Dir.mktmpdir('r2h-bench') do |dir|
     hook = File.join(dir, 'hook.rb')
     json = File.join(dir, 'out.json')
     File.write(hook, HOOK)
     full_env = { 'R2H_BENCH_JSON' => json, 'R2H_BENCH_GROUP' => group, 'BENCH_TIME' => ENV.fetch('BENCH_TIME', '1') }.merge(env)
     yjit = yjit? ? ['--yjit'] : []
-    cmd = [RbConfig.ruby, *yjit, '-I', File.join(ROOT, 'lib/gem'), '-r', hook, *script_args]
-    $stderr.puts "== #{group}"
-    out, status = Open3.capture2e(full_env, *cmd, chdir: ROOT)
-    $stderr.puts out
-    abort "Benchmark #{group} crashed (exit #{status.exitstatus})" unless status.success?
-    data = JSON.parse(File.read(json))
-    data['results'].each { |r| r.merge!('native' => data['native'], 'peak_rss_kb' => data['peak_rss_kb']) }
+    cmd = [RbConfig.ruby, *yjit, '-I', File.join(root, 'lib/gem'), '-r', hook, *script_args]
+    out, status = Open3.capture2e(full_env, *cmd, chdir: root)
+    yield out if block_given?
+    raise BenchCrashed, "Benchmark #{group} crashed (exit #{status.exitstatus})\n#{out}" unless status.success?
+
+    JSON.parse(File.read(json))
   end
+end
+
+def run_bench(script_args, group:, env: {})
+  $stderr.puts "== #{group}"
+  data = bench_process(script_args, group: group, env: env) { |out| $stderr.puts out }
+  $stderr.puts "== #{group}: NOTHING RECORDED, the script reports nothing through Benchmark.ips" if data['labels'].empty?
+  data['results'].each { |r| r.merge!('native' => data['native'], 'peak_rss_kb' => data['peak_rss_kb']) }
 end
 
 # Linux only (/proc/cpuinfo): nil elsewhere, and the reports then leave the CPU out.
@@ -222,8 +253,14 @@ def markdown(path, base_path = nil)
   puts lines.join("\n")
 end
 
-case ARGV.shift
-when 'run' then run_all(ARGV.find { |a| !a.start_with?('--') } || 'bench-results.json', skip_rails: ARGV.include?('--skip-rails'))
-when 'markdown' then markdown(ARGV.fetch(0), ARGV[1])
-else abort "usage: #{$PROGRAM_NAME} run [OUT.json] [--skip-rails] | markdown OUT.json [BASE.json]"
+if File.expand_path($PROGRAM_NAME) == File.expand_path(__FILE__)
+  begin
+    case ARGV.shift
+    when 'run' then run_all(ARGV.find { |a| !a.start_with?('--') } || 'bench-results.json', skip_rails: ARGV.include?('--skip-rails'))
+    when 'markdown' then markdown(ARGV.fetch(0), ARGV[1])
+    else abort "usage: #{$PROGRAM_NAME} run [OUT.json] [--skip-rails] | markdown OUT.json [BASE.json]"
+    end
+  rescue BenchCrashed => e
+    abort e.message
+  end
 end

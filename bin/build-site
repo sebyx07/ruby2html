@@ -1,0 +1,170 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Builds the playground (site/) into a directory any static host can serve:
+#   bin/build-site            # writes tmp/site/
+#   bin/build-site some/dir   # writes there
+#   ruby -run -e httpd tmp/site -p 8080   # look at it (needs the webrick gem)
+#
+# Plain Ruby, no bundle and no network. The page itself is ruby2html
+# (site/index.html.rb), and so is what runs in the browser: ruby2html.rb.txt is one
+# script with the gem's files and site/playground.rb, which assets/worker.js
+# evaluates in ruby.wasm. The page downloads ruby.wasm from jsDelivr.
+
+ENV['RUBY2HTML_DISABLE_EXT'] = '1' # the renderer the browser has
+Encoding.default_external = Encoding::UTF_8 # whatever the locale says
+
+require 'digest'
+require 'fileutils'
+require 'json'
+
+ROOT = File.expand_path('..', __dir__)
+SITE = File.join(ROOT, 'site')
+GEM = File.join(ROOT, 'lib/gem')
+
+require File.join(GEM, 'ruby2html')
+require File.join(SITE, 'playground')
+require File.join(SITE, 'editor')
+
+module Site
+  # Moving the version: change it here with the size and checksum of both files,
+  #   curl -s URL | openssl dgst -sha384 -binary | base64
+  # then try the page in a browser; Dependabot doesn't see this pin.
+  RUBY_WASM = 'https://cdn.jsdelivr.net/npm/@ruby/4.0-wasm-wasi@2.10.1/dist/'
+  RUNTIME = {
+    url: "#{RUBY_WASM}browser.umd.js",
+    integrity: 'sha384-2/iHQPiDxGYKTayx3oDXJUnMi/wfCBmJXcVSiElVmrePWnfLG6MSGEdAG73cjy8J'
+  }.freeze
+  WASM = {
+    url: "#{RUBY_WASM}ruby+stdlib.wasm", # the smaller ruby.wasm has no Prism
+    bytes: 32_555_374, # unpacked; about 8 MB travel
+    integrity: 'sha384-+GNFboULRhrMwEsi+V6EVVOSbS24MQBVey2CwHWeXLO7CX/KXMxQFCWNhCRU5q9P'
+  }.freeze
+
+  CONTENT_SECURITY_POLICY = {
+    'default-src' => "'none'",
+    # Compiling WebAssembly needs 'wasm-unsafe-eval'. It doesn't allow eval.
+    'script-src' => "'self' 'wasm-unsafe-eval'",
+    # The preview inherits this policy, and shows style attributes.
+    'style-src' => "'self' 'unsafe-inline'",
+    'img-src' => "'self' data:",
+    'connect-src' => "'self' #{RUBY_WASM}",
+    # A blob: worker inherits this policy too; one with a URL would have none.
+    'worker-src' => 'blob:',
+    'base-uri' => "'none'",
+    'form-action' => "'none'",
+    # innerHTML and the like throw, except through the policy app.js creates.
+    'require-trusted-types-for' => "'script'",
+    'trusted-types' => 'playground'
+  }.map { |directive, value| "#{directive} #{value}" }.join('; ').freeze
+
+  # In the order of the menus: site/examples/<tab>/<key>.html.{rb,erb}.
+  EXAMPLES = {
+    write: {
+      basics: 'Basics', attributes: 'Attributes', classes: 'class: and style: hashes', svg: 'SVG',
+      component: 'A component', escaping: 'Escaping'
+    },
+    convert: { html: 'HTML', erb: 'ERB' }
+  }.freeze
+  Example = Struct.new(:title, :source)
+
+  BUNDLE = 'ruby2html.rb.txt' # .txt, because GitHub Pages compresses text and may not know .rb
+
+  # What the browser has no use for: Rails, the command line, test helpers.
+  NOT_BUNDLED = %w[
+    cli.rb converter/command.rb html_beautifier_middleware.rb linter/command.rb linter/formats.rb linter/project.rb
+    railtie.rb test_helpers.rb
+  ].freeze
+
+  # The page. site/index.html.rb is its template and calls the other methods.
+  class Page < Ruby2html::Component
+    def view_template
+      path = File.join(SITE, 'index.html.rb')
+      instance_eval(File.read(path), path)
+    end
+
+    def content_security_policy
+      CONTENT_SECURITY_POLICY
+    end
+
+    # The digest is for the browser's cache: a new build is a new URL.
+    def asset(name)
+      Site.versioned("assets/#{name}", Site.asset(name))
+    end
+
+    def examples
+      @examples ||= EXAMPLES.to_h do |tab, titles|
+        [tab, titles.to_h { |key, title| [key, Example.new(title, example_source(tab, key))] }]
+      end
+    end
+
+    # What assets/app.js reads.
+    def config
+      JSON.generate(
+        runtime: RUNTIME, wasm: WASM, worker: asset('worker.js'), bundle: Site.versioned(BUNDLE, Site.bundle),
+        examples: examples.transform_values { |list| list.transform_values(&:source) }, first: first_result.slice(:html, :pretty)
+      )
+    end
+
+    # The output of the first example, in the page before Ruby has loaded.
+    def first_result
+      @first_result ||= Playground.render(examples[:write].values.first.source)
+    end
+
+    private
+      def example_source(tab, key)
+        extension = tab == :write ? 'rb' : 'erb'
+        File.read(File.join(SITE, 'examples', tab.to_s, "#{key}.html.#{extension}")).delete_prefix("# frozen_string_literal: true\n\n").chomp
+      end
+  end
+
+  module_function
+
+  def versioned(path, content)
+    "#{path}?v=#{Digest::SHA256.hexdigest(content)[0, 12]}"
+  end
+
+  def asset(name)
+    content = File.read(File.join(SITE, 'assets', name))
+    name == 'app.js' ? content.sub("'./engine.js'") { "'./#{versioned('engine.js', asset('engine.js'))}'" } : content
+  end
+
+  # A script that writes the files below the working directory and loads them:
+  # the gem keeps its require_relative and autoload.
+  def bundle
+    @bundle ||= <<~RUBY
+      # Generated by bin/build-site from https://github.com/sebyx07/ruby2html
+      ENV['RUBY2HTML_DISABLE_EXT'] = '1'
+      {
+      #{bundled_files.map { |path, source| "#{path.dump} => #{source.dump}" }.join(",\n")}
+      }.each do |path, source|
+        path.split('/')[0...-1].inject(Dir.pwd) { |parent, name| File.join(parent, name).tap { |dir| Dir.mkdir(dir) unless Dir.exist?(dir) } }
+        File.write(path, source)
+      end
+      require File.expand_path('gem/ruby2html')
+      require File.expand_path('playground')
+    RUBY
+  end
+
+  def bundled_files
+    gem_files = ['ruby2html.rb'] + (Dir.glob('ruby2html/**/*.rb', base: GEM).sort - NOT_BUNDLED.map { |path| "ruby2html/#{path}" })
+    files = gem_files.to_h { |path| ["gem/#{path}", File.join(GEM, path)] }
+    %w[playground.rb pretty.rb].each { |path| files[path] = File.join(SITE, path) }
+    files.transform_values { |path| File.read(path) }
+  end
+
+  def build(out)
+    FileUtils.mkdir_p(File.join(out, 'assets'))
+    File.write(File.join(out, 'index.html'), Page.new.render_in)
+    File.write(File.join(out, BUNDLE), bundle)
+    Dir.children(File.join(SITE, 'assets')).each { |name| File.write(File.join(out, 'assets', name), asset(name)) }
+    puts "built #{out}"
+  end
+end
+
+if ARGV.size > 1 || ARGV.first&.start_with?('-')
+  help = %w[-h --help].include?(ARGV.first)
+  (help ? $stdout : $stderr).puts 'usage: bin/build-site [DIRECTORY]   (default: tmp/site)'
+  exit(help ? 0 : 2)
+end
+Site.build(File.expand_path(ARGV.fetch(0, File.join(ROOT, 'tmp/site'))))

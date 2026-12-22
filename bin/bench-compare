@@ -1,0 +1,267 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Is the working tree faster or slower than a git ref? Runs bench/*.rb against both and says, per
+# benchmark, whether the difference is beyond noise. Checkout, index and stash stay untouched.
+#
+#   bin/bench-compare                    # working tree against origin/main, about 3 minutes
+#   bin/bench-compare HEAD~3             # against another ref
+#   bin/bench-compare --only 'tag_bench|page'  # benchmarks whose "<script> <label>" matches
+#   bin/bench-compare --pure             # the pure-Ruby renderer instead of the C extension
+#   bin/bench-compare --rounds 20        # more rounds find smaller differences (default 10)
+#   bin/bench-compare --time 1           # seconds per benchmark and round (default 0.15)
+#   bin/bench-compare --json > out.json  # results as JSON on stdout (progress goes to stderr)
+#
+# Both sides are copied to tmp/bench-compare/ (the ref with `git archive`), each builds its own
+# extension there, and every round runs each script once per side in a new process, the side that
+# goes first alternating. Both sides run the bench scripts of the working tree.
+#
+# Reading the table: i/s are medians over the rounds; ± is half the interquartile range. "faster"
+# and "slower" need a median that moved by 1% or more and rounds that separate (exact Mann-Whitney
+# test, p < 0.01); everything else is "noise". That takes at least 5 rounds, and 10 to outvote one
+# that the machine stalled. A quiet machine finds smaller differences than a busy one.
+#
+# Exit: 0 measured · 1 a build or a benchmark crashed.
+
+require 'fileutils'
+require 'optparse'
+require 'shellwords'
+
+load File.expand_path('bench-report', __dir__) # ROOT, bench_process and the machine facts
+
+module BenchCompare
+  MIN_CHANGE = 0.01
+  MAX_P = 0.01
+  WARMUP = '0.1'
+
+  module_function
+
+  def median(values)
+    quantile(values, 0.5)
+  end
+
+  def quantile(values, fraction)
+    sorted = values.sort
+    position = (sorted.size - 1) * fraction
+    low = sorted[position.floor]
+    low + ((sorted[position.ceil] - low) * (position % 1))
+  end
+
+  # Half the interquartile range, relative to the median.
+  def spread(values)
+    (quantile(values, 0.75) - quantile(values, 0.25)) / 2 / median(values)
+  end
+
+  # Two-sided p-value of the Mann-Whitney U test, from the exact distribution of U: how likely the
+  # two sets of rounds are this far apart when both sides are equally fast.
+  def p_value(base, work)
+    wins = work.sum { |w| base.sum { |b| (w <=> b) + 1 } } / 2.0
+    counts = u_distribution(base.size, work.size)
+    tail = counts.first([wins, (base.size * work.size) - wins].min.floor + 1).sum
+    [2.0 * tail / counts.sum, 1.0].min
+  end
+
+  # counts[u]: the number of orderings of m and n values with U = u.
+  def u_distribution(m, n)
+    table = Hash.new do |memo, (i, j)|
+      memo[[i, j]] =
+        if i.zero? || j.zero?
+          [1]
+        else
+          last_from_first = Array.new(j, 0) + memo[[i - 1, j]]
+          memo[[i, j - 1]].each_with_index.with_object(last_from_first) { |(count, u), sum| sum[u] = sum[u].to_i + count }
+        end
+    end
+    table[[m, n]]
+  end
+
+  # One row of the report from the samples (i/s, one per round) of both sides.
+  def compare(base, work)
+    change = (median(work) / median(base)) - 1
+    p = p_value(base, work)
+    verdict = p < MAX_P && change.abs >= MIN_CHANGE ? (change.positive? ? 'faster' : 'slower') : 'noise'
+    { 'base' => side(base), 'work' => side(work), 'change' => change.round(4), 'p' => p.round(4), 'verdict' => verdict }
+  end
+
+  def side(samples)
+    { 'ips' => median(samples).round(2), 'spread' => spread(samples).round(4), 'samples' => samples.map { |ips| ips.round(2) } }
+  end
+
+  # A copy of one side (gem, extension, bench scripts) with its own build.
+  class Tree
+    attr_reader :name, :dir
+
+    def initialize(name, dir)
+      @name = name
+      @dir = dir
+      FileUtils.mkdir_p(File.join(dir, 'bin'))
+      FileUtils.cp_r(File.join(ROOT, 'bench'), dir)
+      FileUtils.cp(File.join(ROOT, 'bin/build-ext'), File.join(dir, 'bin'))
+    end
+
+    def fill_from_ref(sha)
+      command = "git -C #{ROOT.shellescape} archive #{sha} lib/gem ext | tar -x -C #{dir.shellescape}"
+      system('bash', '-o', 'pipefail', '-c', command) or abort "bin/bench-compare: cannot export #{name}"
+    end
+
+    # Tracked and new files as they are on disk, without build output (it is gitignored).
+    def fill_from_working_tree
+      files, status = Open3.capture2('git', '-C', ROOT, 'ls-files', '-z', '--cached', '--others', '--exclude-standard', 'lib/gem', 'ext')
+      abort 'bin/bench-compare: git ls-files failed' unless status.success?
+      files.split("\0").each do |file|
+        source = File.join(ROOT, file)
+        next unless File.file?(source) # deleted, not committed yet
+
+        FileUtils.mkdir_p(File.dirname(File.join(dir, file)))
+        FileUtils.cp(source, File.join(dir, file))
+      end
+    end
+
+    def build
+      out, status = Open3.capture2e(RbConfig.ruby, File.join(dir, 'bin/build-ext'))
+      abort "#{out}\nbin/bench-compare: the extension of #{name} does not build" unless status.success?
+    end
+
+    # What the hook of bench-report recorded.
+    def run(script, env)
+      data = bench_process([File.join(dir, 'bench', script)], group: "#{script} on #{name}", env: env, root: dir)
+      check_loaded(data, native: env['RUBY2HTML_DISABLE_EXT'] != '1')
+      data
+    end
+
+    private
+      # The comparison is worthless when a side renders with the other side's code, with an
+      # installed gem or with the fallback.
+      def check_loaded(data, native:)
+        abort "bin/bench-compare: #{name} ran on native=#{data['native']}, expected #{native}" unless data['native'] == native
+        foreign = data['loaded'].reject { |file| file.start_with?("#{File.realpath(dir)}/") }
+        abort "bin/bench-compare: #{name} loaded code of another tree:\n  #{foreign.join("\n  ")}" if foreign.any?
+      end
+  end
+
+  class Command
+    def initialize(argv)
+      @options = { rounds: 10, time: 0.15, only: nil, pure: false, json: false }
+      parser = OptionParser.new
+      parser.on('--only REGEXP') { |v| @options[:only] = Regexp.new(v).source }
+      parser.on('--pure') { @options[:pure] = true }
+      parser.on('--rounds N', Integer) { |v| @options[:rounds] = v }
+      parser.on('--time SECONDS', Float) { |v| @options[:time] = v }
+      parser.on('--json') { @options[:json] = true }
+      parser.on('-h', '--help') { usage($stdout, 0) }
+      argv = parser.parse(argv)
+      usage($stderr, 2) if argv.size > 1 || !@options[:rounds].positive? || !@options[:time].positive?
+      @ref = argv.first || 'origin/main'
+    rescue OptionParser::ParseError, RegexpError => e
+      warn "bin/bench-compare: #{e.message}"
+      usage($stderr, 2)
+    end
+
+    def run
+      abort 'bin/bench-compare: CRuby only' unless RUBY_ENGINE == 'ruby'
+      sha, status = Open3.capture2('git', '-C', ROOT, 'rev-parse', '--verify', '--quiet', "#{@ref}^{commit}")
+      abort "bin/bench-compare: unknown ref #{@ref} (git fetch?)" unless status.success?
+
+      @sha = sha.strip
+      FileUtils.mkdir_p(File.join(ROOT, 'tmp/bench-compare'))
+      Dir.mktmpdir('', File.join(ROOT, 'tmp/bench-compare')) do |dir|
+        @base = Tree.new(@ref, File.join(dir, 'base'))
+        @base.fill_from_ref(@sha)
+        @work = Tree.new('the working tree', File.join(dir, 'work'))
+        @work.fill_from_working_tree
+        [@base, @work].map { |tree| Thread.new { tree.build } }.each(&:value) unless @options[:pure]
+        measure(Dir[File.join(ROOT, 'bench/*.rb')].map { |path| File.basename(path) }.sort)
+      end
+      @options[:json] ? puts(JSON.pretty_generate(report)) : print_table
+    end
+
+    private
+      def usage(out, status)
+        out.puts File.readlines(__FILE__).drop(3).take_while { |line| line.start_with?('#') }.map { |line| line.sub(/\A# ?/, '') }
+        exit status
+      end
+
+      def env
+        { 'BUNDLE_GEMFILE' => File.join(ROOT, 'Gemfile'), 'RUBYOPT' => nil,
+          'RUBY2HTML_DISABLE_EXT' => @options[:pure] ? '1' : nil, 'BENCH_TIME' => @options[:time].to_s,
+          'R2H_BENCH_WARMUP' => WARMUP, 'R2H_BENCH_ONLY' => @options[:only] }
+      end
+
+      # @samples: [script, label] => { tree => one result per round }.
+      # @skipped: what cannot be compared => why.
+      def measure(scripts)
+        @samples = Hash.new { |hash, key| hash[key] = { @base => [], @work => [] } }
+        @skipped = {}
+        @options[:rounds].times do |round|
+          scripts.dup.each do |script|
+            warn "round #{round + 1}/#{@options[:rounds]}: #{script}"
+            recorded = (round.even? ? [@base, @work] : [@work, @base]).map { |tree| run_side(tree, script) }
+            # Skipped, or --only matches nothing in it: no need to run it again.
+            scripts.delete(script) if @skipped.key?(script) || recorded.all?(&:empty?)
+          end
+        end
+        only_here = @samples.select { |_, sides| sides[@base].empty? }
+        only_here.each_key { |key| @skipped[key.join(' ')] = "new, not on #{@ref}" unless @skipped.key?(key.first) }
+        @samples.reject! { |key, sides| sides.values.any?(&:empty?) || @skipped.key?(key.first) }
+      end
+
+      # Returns what was recorded for this side in one round.
+      def run_side(tree, script)
+        data = tree.run(script, env)
+        @skipped[script] = 'it reports nothing through Benchmark.ips' if data['labels'].empty?
+        data['results'].each { |result| @samples[[script, result['label']]][tree] << result }
+      rescue BenchCrashed => e
+        # A script may use a feature the ref does not have yet; the working tree has no such excuse.
+        abort e.message if tree == @work
+        @skipped[script] = "does not run on #{@ref}: #{e.message.lines.grep(/error/i).first.to_s.strip[0, 300]}"
+        []
+      end
+
+      def results
+        @results ||= @samples.map do |(script, label), sides|
+          row = BenchCompare.compare(*[@base, @work].map { |tree| sides[tree].map { |result| result['ips'] } })
+          { 'base' => @base, 'work' => @work }.each { |key, tree| row[key]['allocations'] = sides[tree].last['allocations'] }
+          { 'script' => File.basename(script, '.rb'), 'label' => label }.merge(row)
+        end
+      end
+
+      def report
+        { 'meta' => { 'ref' => @ref, 'sha' => @sha, 'renderer' => @options[:pure] ? 'pure Ruby' : 'C extension',
+                      'rounds' => @options[:rounds], 'time' => @options[:time], 'ruby' => RUBY_DESCRIPTION, 'yjit' => yjit?,
+                      'cpu' => cpu_model, 'cpus' => cpu_threads, 'load_1m' => load_average },
+          'results' => results, 'skipped' => @skipped }
+      end
+
+      def print_table
+        meta = report['meta']
+        puts "working tree against #{@ref} (#{@sha[0, 10]}), #{meta['renderer']}, #{meta['rounds']} rounds of #{meta['time']}s, " \
+             "yjit=#{meta['yjit']}, load #{meta['load_1m'] || '?'} on #{meta['cpus'] || '?'} CPUs"
+        width = results.map { |row| row['label'].size }.max.to_i
+        results.group_by { |row| row['script'] }.each do |script, rows|
+          puts '', format("%-#{width}s  %20s  %20s  %8s  %-7s %s", script, "#{@ref[0, 11]} i/s", 'this tree i/s', 'change', '', 'allocs / call')
+          rows.each do |row|
+            allocations = %w[base work].map { |key| fmt_num(row[key]['allocations']) }.uniq.join(' -> ')
+            puts format("%-#{width}s  %20s  %20s  %+7.1f%%  %-7s %s", row['label'], cell(row['base']), cell(row['work']),
+                        100 * row['change'], row['verdict'], allocations)
+          end
+        end
+        puts '' if @skipped.any?
+        @skipped.each { |what, reason| puts "not compared: #{what} (#{reason})" }
+        puts '', summary
+      end
+
+      def cell(side)
+        "#{fmt_num(side['ips'])} ±#{format('%4.1f', 100 * side['spread'])}%"
+      end
+
+      def summary
+        return 'No benchmark matched.' if results.empty?
+        return 'Fewer than 5 rounds: too few to tell a difference from noise.' if @options[:rounds] < 5
+
+        counts = results.map { |row| row['verdict'] }.tally
+        "#{counts.fetch('faster', 0)} faster, #{counts.fetch('slower', 0)} slower, #{counts.fetch('noise', 0)} within noise"
+      end
+  end
+end
+
+BenchCompare::Command.new(ARGV).run if File.expand_path($PROGRAM_NAME) == File.expand_path(__FILE__)

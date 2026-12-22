@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Runs CI's gem job (`Gem / <engine>`, or `C ext / Alpine (musl)`) for one Ruby engine in docker,
+# so a failure on JRuby, TruffleRuby or musl can be reproduced without a push.
+#
+#   bin/engine jruby                     the gem specs without Rails, the same specs with
+#                                        RUBY2HTML_DISABLE_EXT=1, then bin/gem-smoke
+#   bin/engine truffleruby bundle exec rspec spec/gem/render_spec.rb:12
+#   bin/engine alpine bash -c 'ruby -v'  (Ruby from .ruby-version on musl)
+#   bin/engine jruby:10.0                another image tag (alpine:3.3 is ruby:3.3-alpine)
+#   bin/engine --pull jruby              take the newest image and gems first, as CI does
+#
+# The checkout is mounted read-only and copied inside the container (without build output,
+# .git, tmp/ and log/), so nothing is written to it. The command runs in that copy, on the gems of
+# gemfiles/standalone.gemfile, after `rake compile`. Gems are kept in the docker volume
+# ruby2html-<engine>-gems.
+# Not run here: the advisory audit, which CI's job adds to `rake compile`.
+#
+# Exit: the command's own status · 2 usage · 75 docker is missing or not running.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+usage() { awk 'NR > 1 { if (!/^#/) exit; sub(/^# ?/, ""); print }' "${BASH_SOURCE[0]}"; }
+
+pull=()
+if [ "${1:-}" = --pull ]; then
+  pull=(--pull)
+  shift
+fi
+[ "$#" -gt 0 ] || { usage >&2; exit 2; }
+engine="${1%%:*}"
+tag="${1#"$engine"}"
+tag="${tag#:}"
+
+# What the images lack: the Java escaper needs javac (the jruby image has a JRE), gems need a C
+# compiler (prism builds libprism on JRuby too).
+case "$engine" in
+  jruby)
+    base="jruby:${tag:-latest}"
+    prepare='RUN apt-get update && apt-get install -y --no-install-recommends default-jdk-headless gcc libc6-dev && rm -rf /var/lib/apt/lists/*'
+    ;;
+  truffleruby)
+    base="ghcr.io/truffleruby/truffleruby:${tag:-latest}"
+    prepare=''
+    ;;
+  alpine)
+    base="ruby:${tag:-$(cat .ruby-version)}-alpine"
+    prepare='RUN apk add --no-cache bash build-base'
+    ;;
+  -h | --help) usage; exit 0 ;;
+  *) usage >&2; exit 2 ;;
+esac
+shift
+
+docker info >/dev/null 2>&1 || { echo 'bin/engine: docker is not installed or not running' >&2; exit 75; }
+
+image="ruby2html-$engine"
+printf 'FROM %s\n%s\n' "$base" "$prepare" | docker build --quiet ${pull[@]+"${pull[@]}"} --tag "$image" - >/dev/null
+
+# A terminal only when there is one: agents, hooks and CI have none.
+tty=()
+if [ -t 0 ] && [ -t 1 ]; then tty=(--interactive --tty); fi
+
+# shellcheck disable=SC2016  # expanded in the container
+exec docker run --rm --init ${tty[@]+"${tty[@]}"} \
+  --mount "type=bind,source=$PWD,target=/checkout,readonly" \
+  --mount "type=volume,source=ruby2html-$engine-gems,target=/gems" \
+  --env BUNDLE_PATH=/gems \
+  --env "REFRESH=${pull[*]:+1}" \
+  --env BUNDLE_GEMFILE=/work/gemfiles/standalone.gemfile \
+  --entrypoint sh "$image" -euc '
+    mkdir /work
+    cd /work
+    tar -C /checkout --exclude=./.git --exclude=./tmp --exclude=./log --exclude=./pkg --exclude=./storage \
+      --exclude=./lib/ruby2html --exclude="./gemfiles/*.lock" --exclude="*.jar" -cf - . | tar -xf -
+    mkdir tmp log
+    ruby -v
+    # There is no lockfile: `check` accepts what the volume has, `install` looks for newer gems.
+    { [ -z "$REFRESH" ] && bundle check >/dev/null 2>&1; } || bundle install --quiet
+    if [ "$#" -gt 0 ]; then
+      bundle exec rake compile
+      export RUBYLIB=/work/lib/gem:/work/lib # as rake spec:standalone puts them on the load path
+      exec "$@"
+    fi
+    bundle exec rake spec:standalone
+    # TruffleRuby has no native code: that was the run above.
+    ruby -e "exit RUBY_ENGINE == %(truffleruby)" || RUBY2HTML_DISABLE_EXT=1 bundle exec rake spec:standalone
+    exec ruby bin/gem-smoke
+  ' sh "$@"

@@ -6,11 +6,12 @@ gem 'sprockets-rails'
 gem 'bootsnap', require: false
 gem 'tzinfo-data', platforms: %i[windows jruby]
 gem 'htmlbeautifier'
-# view_component 4.16+ calls Ractor.make_shareable at boot, and JRuby has no Ractor.
-gem 'view_component', '>= 3.13', *('< 4.16' if RUBY_ENGINE == 'jruby')
-# phlex-rails 3 needs Rails 8, and the JRuby job runs an older line: there Bundler fails to resolve
-# (blaming the JDBC adapter) instead of falling back to 2.x.
-gem 'phlex-rails', '>= 1.2', *('< 3' if RUBY_ENGINE == 'jruby')
+# view_component 4.16+ calls Ractor.make_shareable when it compiles a component, and neither JRuby
+# nor TruffleRuby has Ractor.
+gem 'view_component', '>= 3.13', *('< 4.16' unless RUBY_ENGINE == 'ruby')
+# phlex-rails 3 needs Rails 8. For Rails 7.2 Bundler falls back to 2.x by itself on CRuby, but fails
+# to resolve on JRuby, blaming the JDBC adapter.
+gem 'phlex-rails', '>= 1.2', *('< 3' if ENV['RAILS_VERSION'] == '7.2')
 gem 'slim-rails', '>= 3.6'
 gem 'rake-compiler', '~> 1.2', require: false
 

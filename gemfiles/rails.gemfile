@@ -18,9 +18,11 @@ else
   gem 'rails', "~> #{rails_version}.0"
 end
 if RUBY_ENGINE == 'jruby'
-  # sqlite3 is a C extension. AR-JDBC numbers its releases after the Rails line
-  # (72.x = Rails 7.2) and only exists for some lines: the CI job picks one.
-  gem 'activerecord-jdbcsqlite3-adapter', "~> #{rails_version.delete('.')}.0"
+  # sqlite3 is a C extension. AR-JDBC numbers its releases after the Rails line (72.x = Rails 7.2)
+  # and exists only for some lines (bin/rails-versions --jruby lists them). For Rails 8 there are
+  # prereleases only (81.0.pre1): `.a` admits them. Not for 7.2, which Bundler then cannot resolve.
+  adapter = rails_version.delete('.').to_i
+  gem 'activerecord-jdbcsqlite3-adapter', *(adapter == 72 ? '~> 72.0' : [">= #{adapter}.a", "< #{adapter + 1}.a"])
 else
   # Rails < 7.2 only accepts sqlite3 1.x at runtime.
   gem 'sqlite3', rails_version != 'edge' && Gem::Version.new(rails_version) < Gem::Version.new('7.2') ? '~> 1.4' : '>= 2.1'

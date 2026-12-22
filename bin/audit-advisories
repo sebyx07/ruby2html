@@ -137,15 +137,22 @@ def accepted_advisories(lock)
   end.flatten.uniq
 end
 
-# The first executable named cmd on PATH.
-def which(cmd, env)
-  env.fetch('PATH', '').split(File::PATH_SEPARATOR).each do |dir|
-    next if dir.empty?
+# The file names a command goes by: Windows runs `gem` as gem.cmd or gem.bat, and a file without an
+# extension is not executable there.
+def executable_names(command)
+  Gem.win_platform? ? %w[.cmd .bat .exe].map { |extension| "#{command}#{extension}" } : [command]
+end
 
-    path = File.join(dir, cmd)
-    return path if File.file?(path) && File.executable?(path)
-  end
-  nil
+# The first executable file of that command in the given directories.
+def find_executable(command, dirs)
+  dirs.product(executable_names(command))
+      .map { |dir, name| File.join(dir, name) }
+      .find { |path| File.file?(path) && File.executable?(path) }
+end
+
+# On PATH. Read from ENV, whose names are case-insensitive on Windows ("Path"), unlike a Hash's.
+def which(command)
+  find_executable(command, ENV.fetch('PATH', '').split(File::PATH_SEPARATOR).reject(&:empty?))
 end
 
 # Where RubyGems installs executables: that directory is not always on PATH.
@@ -153,15 +160,14 @@ def gem_executable(name)
   dirs = %i[default_bindir user_bindir bindir].filter_map do |dir|
     Gem.public_send(dir) if Gem.respond_to?(dir)
   end
-  dirs.uniq.map { |dir| File.join(dir, name) }
-      .find { |path| File.file?(path) && File.executable?(path) }
+  find_executable(name, dirs.uniq)
 end
 
 # The gem executable: on PATH when RubyGems' bin dir is, else in the bindir of
 # the running Ruby — which is exactly the setup where bundle-audit is missing
 # too (installed into a bindir that PATH does not have).
-def gem_installer(env)
-  which('gem', env) || gem_executable('gem')
+def gem_installer
+  which('gem') || gem_executable('gem')
 end
 
 env = clean_env
@@ -169,16 +175,16 @@ lock = lockfile
 
 abort "audit: no such lockfile: #{lock}" unless File.file?(lock)
 
-exe = which('bundle-audit', env)
+exe = which('bundle-audit')
 
 unless exe
   puts '== Installing bundler-audit'
-  installer = gem_installer(env)
+  installer = gem_installer
   abort 'audit: no gem executable found to install bundler-audit' unless installer
 
   abort 'audit: could not install bundler-audit' unless system(env, installer, 'install', '--no-document', 'bundler-audit', unsetenv_others: true)
 
-  exe = which('bundle-audit', env) || gem_executable('bundle-audit')
+  exe = which('bundle-audit') || gem_executable('bundle-audit')
 end
 
 abort 'audit: bundle-audit is not available' if exe.nil?

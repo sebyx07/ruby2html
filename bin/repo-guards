@@ -41,7 +41,7 @@ uncommented "$ci" | matches '(^|[[:space:]])bin/check[[:space:]]*$' ||
 uncommented "$ci" | matches '(^|[[:space:]])bin/repo-guards[[:space:]]*$' ||
   fail "$ci no longer runs bin/repo-guards" "Restore the 'bin/repo-guards' step of the 'workflows' job."
 uncommented bin/check | matches '(^|[[:space:]])bin/repo-guards[[:space:]]*$' ||
-  fail "bin/check no longer runs bin/repo-guards" "Restore the 'run_step guards bin/repo-guards' lines."
+  fail "bin/check no longer runs bin/repo-guards" "Restore the 'step guards bin/repo-guards' line."
 uncommented "$ci" | matches '^[[:space:]]+name:[[:space:]]+CI OK[[:space:]]*$' ||
   fail "$ci has no job named 'CI OK'" "The main-protection ruleset requires exactly that check: keep 'name: CI OK' on the ci-ok job."
 

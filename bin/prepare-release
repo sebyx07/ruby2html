@@ -1,0 +1,57 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Makes the changes of a release pull request (docs/release.md). It commits nothing.
+#
+#   bin/prepare-release 2.2.0 'SVG, a converter from ERB, faster templates'
+#
+# 1. lib/gem/ruby2html/version.rb: the new version
+# 2. docs/changelog/unreleased.md becomes docs/changelog/<version>.md; a new, empty one takes its place
+# 3. CHANGELOG.md: a row for the version, with the summary given here
+# 4. .github/ISSUE_TEMPLATE/bug_report.yml: the versions placeholder
+
+require 'date'
+
+ROOT = ENV.fetch('RUBY2HTML_ROOT', File.expand_path('..', __dir__)) # the spec works on a copy
+REPOSITORY = 'https://github.com/sebyx07/ruby2html'
+UNRELEASED_ROW = '| [Unreleased](docs/changelog/unreleased.md) |'
+
+def path(name) = File.join(ROOT, name)
+def read(name) = File.read(path(name), encoding: 'UTF-8')
+
+# The file's text with the one match replaced.
+def replaced(name, pattern, replacement)
+  text = read(name)
+  abort "#{name}: nothing matches #{pattern.inspect}" unless text.match?(pattern)
+  text.sub(pattern) { replacement }
+end
+
+version, summary = ARGV
+abort "usage: bin/prepare-release VERSION 'one line for CHANGELOG.md'" unless ARGV.size == 2 && !summary.strip.empty?
+abort "not a version: #{version}" unless version.match?(/\A\d+\.\d+\.\d+\z/)
+abort 'the summary is one table cell: no line break and no |' if summary.match?(/[\n|]/)
+
+current = read('lib/gem/ruby2html/version.rb')[/VERSION = '([^']+)'/, 1]
+abort "#{version} is not above the current version #{current}" unless Gem::Version.new(version) > Gem::Version.new(current)
+
+page = "docs/changelog/#{version}.md"
+abort "#{page} already exists" if File.exist?(path(page))
+notes = read('docs/changelog/unreleased.md').sub(/\A# .*\n/, '').strip
+abort 'docs/changelog/unreleased.md has no notes: nothing to release' if notes.empty?
+
+today = Date.today.iso8601
+rows = "#{UNRELEASED_ROW} | On `main`, not on RubyGems yet |\n| [#{version}](#{page}) | #{today} | #{summary.strip} |\n"
+installed = "ruby2html #{version}, ruby #{read('.ruby-version').strip} +YJIT, Rails #{read('Gemfile.lock')[/^    rails \(([^)]+)\)/, 1]}"
+
+# All of it before the first write: a failure leaves the tree as it was.
+changes = {
+  'lib/gem/ruby2html/version.rb' => replaced('lib/gem/ruby2html/version.rb', /VERSION = '[^']+'/, "VERSION = '#{version}'"),
+  'CHANGELOG.md' => replaced('CHANGELOG.md', /^#{Regexp.escape(UNRELEASED_ROW)}.*\n/o, rows),
+  '.github/ISSUE_TEMPLATE/bug_report.yml' =>
+    replaced('.github/ISSUE_TEMPLATE/bug_report.yml', /ruby2html [\d.]+, ruby [\d.]+ \+YJIT, Rails [\d.]+/, installed),
+  page => "# #{version} - #{today}\n\n#{notes}\n\n[All commits since #{current}](#{REPOSITORY}/compare/v#{current}...v#{version})\n",
+  'docs/changelog/unreleased.md' => "# Unreleased\n"
+}
+changes.each { |name, text| File.write(path(name), text) }
+
+puts "Prepared #{version}. Read #{page}, run bin/check, then open a pull request titled 'release: #{version}': merging it publishes the gem."

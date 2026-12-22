@@ -1,5 +1,21 @@
 #!/usr/bin/env bash
-# one-command stop, run by developerz.ai when a session ends — established by dz-runner setup mode. One command; adjust as the repo grows.
+# one-command stop, run by developerz.ai when a session ends — established by dz-runner setup mode.
+# Stops the server bin/dev started in this checkout (Rails writes its pid file) and leaves every
+# other process alone, also one that listens on port 3000 for another project.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-pkill -f '[p]uma .*tcp://localhost:3000' >/dev/null 2>&1 || true; fuser -k 3000/tcp >/dev/null 2>&1 || true; exit 0
+
+none() { echo 'bin/stop: no server is running'; exit 0; }
+
+pid=$(cat tmp/pids/server.pid 2>/dev/null) || none
+
+# The file outlives a killed server, and its pid can belong to something else by now.
+is_server() { ps -o args= -p "$pid" 2>/dev/null | grep -Eq 'puma|rails'; }
+
+is_server || none
+kill "$pid"
+for _ in {1..50}; do
+  is_server || { echo 'bin/stop: stopped'; exit 0; }
+  sleep 0.1
+done
+kill -KILL "$pid"

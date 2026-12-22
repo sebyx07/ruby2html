@@ -14,7 +14,21 @@
 #   LD_PRELOAD="$(gcc -print-file-name=libasan.so):$(gcc -print-file-name=libubsan.so)" \
 #   ASAN_OPTIONS=detect_leaks=0:use_sigaltstack=0 bundle exec rspec spec/gem
 # (use_sigaltstack=0: Ruby installs its own signal stack, which collides with ASAN's.)
+# The same line works for --cc=clang --sanitize: Ruby links extensions with its own compiler.
+#
+# What --sanitize checks: heap (Ruby's string buffers and everything else from malloc), globals,
+# and all of UBSAN. ASAN's instrumentation of the C stack is off, because it does not work inside a
+# Ruby that is built without it:
+#   - It moves locals to a "fake stack" on the heap, where Ruby's conservative GC does not look. A
+#     GC then frees an object that only a C local holds: reports and wrong HTML for correct code.
+#   - Without the fake stack (detect_stack_use_after_return=0) it poisons the gaps between locals,
+#     and a Ruby exception (__builtin_longjmp, which ASAN does not see) leaves them poisoned: the
+#     next memcpy on that part of the stack is reported.
+# So reads past a local array, writes that stay inside the frame, and use of a local after its
+# scope or function ended are not found. An index out of the bounds of a local array still is
+# (UBSAN), and a write that runs past the frame aborts (-fstack-protector-strong).
 
+require 'digest'
 require 'fileutils'
 require 'optparse'
 require 'rbconfig'
@@ -31,7 +45,8 @@ end.parse!
 abort "The C extension is CRuby/TruffleRuby only (running #{RUBY_ENGINE})" if RUBY_ENGINE == 'jruby'
 
 tag = [opts[:cc] || 'default', ('werror' if opts[:werror]), ('sanitize' if opts[:sanitize])].compact.join('-')
-build_dir = File.join(ROOT, 'tmp', 'ext-build', "#{RUBY_ENGINE}-#{RUBY_VERSION}-#{tag}")
+# One tree per output directory: two builds with different --out can run at the same time.
+build_dir = File.join(ROOT, 'tmp', 'ext-build', "#{RUBY_ENGINE}-#{RUBY_VERSION}-#{tag}-#{Digest::SHA256.hexdigest(opts[:out])[0, 12]}")
 FileUtils.rm_rf(build_dir)
 FileUtils.mkdir_p(build_dir)
 
@@ -63,7 +78,9 @@ make_vars << "warnflags=#{warnflags} -Werror" if opts[:werror]
 if opts[:sanitize]
   # ARCH_FLAG is appended to both CFLAGS and DLDFLAGS in mkmf Makefiles.
   make_vars << "ARCH_FLAG=#{RbConfig::CONFIG['ARCH_FLAG']} -fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined"
-  make_vars << 'optflags=-O1 -g'
+  # Compiler only (optflags): Ruby may link with another compiler, which rejects clang's -mllvm.
+  no_asan_stack = clang ? '-mllvm -asan-stack=0' : '--param=asan-stack=0'
+  make_vars << "optflags=-O1 -g -fstack-protector-strong #{no_asan_stack}"
 end
 sh!(ENV.fetch('MAKE', 'make'), "-j#{ENV.fetch('JOBS', 4)}", 'V=1', *make_vars, chdir: build_dir)
 
