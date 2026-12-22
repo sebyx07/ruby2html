@@ -81,8 +81,10 @@ RSpec.describe 'the changelog' do
       end
       expect(snapshot).to eq(before)
 
-      File.write(copy('docs/changelog/unreleased.md'), "# Unreleased\n")
-      expect(prepare('99.1.0', 'x')).to match([/nothing to release/, have_attributes(success?: false)])
+      ["# Unreleased\n", "# Unreleased\n\n## Changed\n\n<!--\n- nothing yet\n-->\n"].each do |empty|
+        File.write(copy('docs/changelog/unreleased.md'), empty)
+        expect(prepare('99.1.0', 'x')).to match([/nothing to release/, have_attributes(success?: false)])
+      end
     end
   end
 end

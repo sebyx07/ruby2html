@@ -21,8 +21,10 @@ on:
   workflow_dispatch:
 
 concurrency:
-  # One group per pull request; every other run gets its own group (`deploy` has one for all).
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  # One group per pull request, and one for `main`: its runs wait for each other, build and deploy
+  # together, so an older commit is never published over a newer one. A run that a newer push
+  # overtakes while it waits is dropped.
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -83,9 +85,6 @@ jobs:
     permissions:
       pages: write
       id-token: write # proves to Pages which workflow this is
-    concurrency:
-      group: pages
-      cancel-in-progress: false
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}

@@ -97,7 +97,8 @@ HOOK = <<~'RUBY'
     path = ENV['R2H_BENCH_JSON']
     if path
       native = defined?(Ruby2html.native?) ? Ruby2html.native? : nil
-      File.write(path, JSON.pretty_generate('native' => native, 'peak_rss_kb' => R2HBenchHook.peak_rss_kb,
+      File.write(path, JSON.pretty_generate('native' => native, 'yjit' => defined?(RubyVM::YJIT) ? RubyVM::YJIT.enabled? : false,
+                                            'peak_rss_kb' => R2HBenchHook.peak_rss_kb,
                                             'loaded' => $LOADED_FEATURES.grep(%r{/lib/gem/ruby2html[/.]|/ruby2html/ruby2html\.}),
                                             'labels' => R2HBenchHook::LABELS, 'results' => R2HBenchHook::RESULTS))
     end
@@ -136,10 +137,17 @@ def yjit?
   defined?(RubyVM::YJIT) && ENV['BENCH_NO_YJIT'] != '1' ? true : false
 end
 
+# Said in both cases: RUBY_YJIT_ENABLE=1 in the environment turns YJIT on without an option.
+def yjit_options
+  return [] unless defined?(RubyVM::YJIT)
+
+  [yjit? ? '--yjit' : '--disable-yjit']
+end
+
 BenchCrashed = Class.new(StandardError)
 
 # Runs one benchmark script in its own process against the gem in root and returns what the hook
-# recorded: 'native', 'peak_rss_kb', 'loaded' (the gem's files), 'labels' (also those R2H_BENCH_ONLY
+# recorded: 'native', 'yjit', 'peak_rss_kb', 'loaded' (the gem's files), 'labels' (also those R2H_BENCH_ONLY
 # left out) and 'results'.
 def bench_process(script_args, group:, env: {}, root: ROOT)
   Dir.mktmpdir('r2h-bench') do |dir|
@@ -147,8 +155,7 @@ def bench_process(script_args, group:, env: {}, root: ROOT)
     json = File.join(dir, 'out.json')
     File.write(hook, HOOK)
     full_env = { 'R2H_BENCH_JSON' => json, 'R2H_BENCH_GROUP' => group, 'BENCH_TIME' => ENV.fetch('BENCH_TIME', '1') }.merge(env)
-    yjit = yjit? ? ['--yjit'] : []
-    cmd = [RbConfig.ruby, *yjit, '-I', File.join(root, 'lib/gem'), '-r', hook, *script_args]
+    cmd = [RbConfig.ruby, *yjit_options, '-I', File.join(root, 'lib/gem'), '-r', hook, *script_args]
     out, status = Open3.capture2e(full_env, *cmd, chdir: root)
     yield out if block_given?
     raise BenchCrashed, "Benchmark #{group} crashed (exit #{status.exitstatus})\n#{out}" unless status.success?

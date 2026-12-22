@@ -114,7 +114,8 @@ logs=$(mktemp -d "${TMPDIR:-/tmp}/ruby2html-check.XXXXXX") || exit 1
 # Every step is a process group of its own (set -m), so the whole tree under it can be killed.
 stop_steps() {
   local pid groups=()
-  for pid in "${!step_of[@]}"; do groups+=("-$pid"); done
+  # From bash's own job table: a signal can come before start_step has noted a pid.
+  for pid in $(jobs -p); do groups+=("-$pid"); done
   [ "${#groups[@]}" -gt 0 ] || return 0
   kill -TERM -- "${groups[@]}" 2>/dev/null
   for _ in {1..30}; do

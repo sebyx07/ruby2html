@@ -21,7 +21,7 @@
 # test, p < 0.01); everything else is "noise". That takes at least 5 rounds, and 10 to outvote one
 # that the machine stalled. A quiet machine finds smaller differences than a busy one.
 #
-# Exit: 0 measured · 1 a build or a benchmark crashed.
+# Exit: 0 measured · 1 a build or a benchmark crashed, or nothing could be compared.
 
 require 'fileutils'
 require 'optparse'
@@ -52,27 +52,33 @@ module BenchCompare
     (quantile(values, 0.75) - quantile(values, 0.25)) / 2 / median(values)
   end
 
-  # Two-sided p-value of the Mann-Whitney U test, from the exact distribution of U: how likely the
-  # two sets of rounds are this far apart when both sides are equally fast.
+  # Two-sided p-value of the Mann-Whitney test: of all ways to deal these rounds to two sides, the
+  # share that sets the sides at least as far apart as they are. Exact, also when rounds are equal.
   def p_value(base, work)
-    wins = work.sum { |w| base.sum { |b| (w <=> b) + 1 } } / 2.0
-    counts = u_distribution(base.size, work.size)
-    tail = counts.first([wins, (base.size * work.size) - wins].min.floor + 1).sum
-    [2.0 * tail / counts.sum, 1.0].min
+    ranks = doubled_ranks(base + work)
+    centre = base.size * (ranks.size + 1)
+    distance = (ranks.first(base.size).sum - centre).abs
+    ways = rank_sums(ranks.sort, base.size)
+    ways.sum { |sum, count| (sum - centre).abs >= distance ? count : 0 }.fdiv(ways.values.sum)
   end
 
-  # counts[u]: the number of orderings of m and n values with U = u.
-  def u_distribution(m, n)
-    table = Hash.new do |memo, (i, j)|
-      memo[[i, j]] =
-        if i.zero? || j.zero?
-          [1]
-        else
-          last_from_first = Array.new(j, 0) + memo[[i - 1, j]]
-          memo[[i, j - 1]].each_with_index.with_object(last_from_first) { |(count, u), sum| sum[u] = sum[u].to_i + count }
-        end
+  # Equal values share the mean of their ranks; twice that is a whole number.
+  def doubled_ranks(values)
+    values.map { |value| values.sum { |other| (value <=> other) + 1 } + 1 }
+  end
+
+  # { sum => number of ways to pick that many of the ranks with this sum }. Kept: without equal
+  # values the ranks are the same for every benchmark.
+  def rank_sums(ranks, size)
+    @rank_sums ||= {}
+    @rank_sums[[ranks, size]] ||= begin
+      picked = Array.new(size + 1) { Hash.new(0) }
+      picked[0][0] = 1
+      ranks.each do |rank|
+        size.downto(1) { |count| picked[count - 1].each { |sum, ways| picked[count][sum + rank] += ways } }
+      end
+      picked[size]
     end
-    table[[m, n]]
   end
 
   # One row of the report from the samples (i/s, one per round) of both sides.
@@ -173,6 +179,7 @@ module BenchCompare
         measure(Dir[File.join(ROOT, 'bench/*.rb')].map { |path| File.basename(path) }.sort)
       end
       @options[:json] ? puts(JSON.pretty_generate(report)) : print_table
+      exit 1 if results.empty?
     end
 
     private

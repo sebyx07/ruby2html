@@ -10,7 +10,7 @@ Outside contributors do not change `.github/`, `bin/`, the `Rakefile` release ta
 | `workflows/canary.yml` | monthly cron (the 1st), manual | CRuby, JRuby and TruffleRuby head, and Rails edge. **Not** part of `CI OK`; the monthly `improve` checkup (`.dz/schedules/improve.md`) reads it and fixes what it finds |
 | `workflows/benchmark.yml` | pull request and push to `main` that touch what a benchmark measures (`lib/gem/` without the command line tools, `ext/ruby2html/`, `bench/`, `bin/bench-report`, `bin/rails`, the Rakefile, `app/`, `config/`, `db/`, the bundle, `.ruby-version`; never a `CLAUDE.md`), manual | Non-gating. Renders a table into the job summary and uploads JSON per architecture; a PR gets one sticky comment per architecture with the delta against `main`. Repository variable `BENCH_RUNNER` selects a self-hosted runner for stable numbers |
 | `workflows/release.yml` | push to `main` touching `lib/gem/ruby2html/version.rb`, manual | Verify, publish both gems, tag, GitHub release |
-| `workflows/pages.yml` | pull request and push to `main` that touch `site/`, `bin/build-site`, `lib/gem/` or `.ruby-version`, manual | The playground: builds it, runs it in ruby.wasm (`site/smoke.mjs`) and, on `main`, deploys it to GitHub Pages if the owner has set Pages' source to "GitHub Actions". **Not** part of `CI OK` |
+| `workflows/pages.yml` | pull request and push to `main` that touch `site/`, `bin/build-site`, `lib/gem/` or `.ruby-version`, manual | The playground: builds it, runs it in ruby.wasm (`site/smoke.mjs`) and, on `main`, deploys it to GitHub Pages if the owner has set Pages' source to "GitHub Actions". Runs on `main` wait for each other, so an older commit never replaces a newer one. **Not** part of `CI OK` |
 | `dependabot.yml` | weekly, Monday | bundler, github-actions, devcontainers and docker: minor+patch as one PR per ecosystem, security updates batched into one more, majors individually, at most 3 open version-update PRs per ecosystem (security updates have Dependabot's own cap), 14-day cooldown (security updates skip it). The maintainer agent is the only merger; there is no auto-merge workflow |
 | `../bin/bench-charts` | by hand, after `bin/bench-report run docs/benchmarks/x86_64-linux.json` | Not a workflow: redraws `docs/benchmarks/*.svg` and the README Performance block from that committed run. `--check` (run by `spec/ci/bench_charts_spec.rb`, so by `bin/check`) fails when they drift |
 | `zizmor.yml` | - | Reviewed exceptions for the workflow security linter, each with its reason |
@@ -19,25 +19,25 @@ Outside contributors do not change `.github/`, `bin/`, the `Rakefile` release ta
 
 | Job | Checks |
 |---|---|
-| `plan` | Decides what the run tests, in one checkout. `code=false` when every changed path is `*.md` or under `docs/`; `ext=false` on a pull request whose paths all are on its list of paths that cannot reach the C extension (an unknown path counts as native); `rubies` and `rails`, the two matrices. A diff it cannot read means "everything changed"; a version list it cannot read fails the job |
+| `plan` | Decides what the run tests, in one checkout. `code=false` when every changed path is `*.md` or under `docs/`; `ext=false` on a pull request whose paths all are on its list of paths that cannot matter on another platform (an unknown path counts as native); `rubies` and `rails`, the two matrices. A diff it cannot read means "everything changed"; a version list it cannot read fails the job |
 | `workflows` | actionlint and zizmor on `.github/workflows`; `bin/repo-guards` |
 | `check` | **`bin/check`, the local gate**, on `.ruby-version` with the committed `Gemfile.lock`: repo guards, `bundle-audit`, `rake compile`, RuboCop, the full RSpec suite, Brakeman, `rake smoke`. The only place RuboCop and Brakeman run in CI |
 | `audit` | `bundle-audit check --update` on the committed root `Gemfile.lock`, with plain RubyGems and no bundle |
 | `gem-specs` | Per engine and version, `gemfiles/standalone.gemfile` (unlocked, no Rails): `rake spec:standalone`, the same with `RUBY2HTML_DISABLE_EXT=1` (CRuby; JRuby on `main` only), and `bin/gem-smoke` with plain RubyGems. CRuby from the gemspec floor (`bin/ruby-versions`), JRuby (Java escaper, `-java` gem), TruffleRuby (native and `+graalvm`) |
 | `rails` | `spec/features spec/gem/rails` per Rails line and engine, `gemfiles/rails.gemfile` (unlocked, `RAILS_VERSION`). CRuby runs them twice, with the C extension and with `RUBY2HTML_DISABLE_EXT=1`. JRuby runs the lines `activerecord-jdbcsqlite3-adapter` has a release for, prereleases included (`bin/rails-versions --jruby`). `gemfiles/rails_common.rb` holds view_component below 4.16 off CRuby (it needs `Ractor`). Critical path of a pull request: JRuby, so it runs with `--dev` |
-| `native` | `rake spec:standalone` and `bin/gem-smoke` on Linux arm64 (gcc), macOS arm64 (clang) and Windows (mingw-ucrt) |
+| `native` | Skipped when `ext` is false, like `musl`: `rake spec:standalone` and `bin/gem-smoke` on Linux arm64 (gcc), macOS arm64 (clang) and Windows (mingw-ucrt) |
 | `musl` | The same in the official Alpine image of `.ruby-version` |
-| `strict-ext` | `bin/build-ext --werror` with gcc and with clang; on that build `spec/gem`, then the renderer specs under GC stress and compaction (`spec/ci/gc_stress.rb`) |
+| `strict-ext` | `bin/build-ext --werror` with gcc and with clang; on that build `spec/gem` (the Rails specs too, so it does not follow `ext`), then the renderer specs under GC stress and compaction (`spec/ci/gc_stress.rb`) |
 | `sanitizers` | `bin/build-ext --sanitize`, then `spec/gem` with ASAN and UBSAN preloaded (`use_sigaltstack=0`) |
 | `ci-ok` (`CI OK`) | Fails unless every job above succeeded. Cancelled counts as failed, and so does skipped, unless the plan says to skip exactly that job |
 
 What runs when:
 
-| | `workflows`, `check` | `audit`, `gem-specs`, `rails` | `native`, `musl`, `strict-ext`, `sanitizers` |
-|---|---|---|---|
-| Docs only | yes | - | - |
-| Pull request | yes | Oldest and newest CRuby and Rails, newest JRuby and TruffleRuby | When `ext` is true |
-| Push to `main`, manual | yes | Every line | yes |
+| | `workflows`, `check` | `audit`, `strict-ext`, `sanitizers` | `gem-specs`, `rails` | `native`, `musl` |
+|---|---|---|---|---|
+| Docs only | yes | - | - | - |
+| Pull request | yes | yes | Oldest and newest CRuby and Rails, newest JRuby and TruffleRuby | When `ext` is true |
+| Push to `main`, manual | yes | yes | Every line | yes |
 
 ## Rules
 
@@ -70,7 +70,7 @@ Source of truth: `docs/release.md`. Prepare with skill `release`.
 
 1. PR titled `release: <version>`, nothing in it but what `bin/prepare-release <version> 'summary'` writes: `VERSION`, `docs/changelog/<version>.md` with the unreleased notes, its row in `CHANGELOG.md` (an index), the versions placeholder in `ISSUE_TEMPLATE/bug_report.yml`. Check: `bin/changelog-notes <version>` prints the notes.
 2. `CI OK` green, merge. **The merge is the release.**
-3. `release.yml`: `version` (are the tag `v<VERSION>` and its GitHub release still missing?) then `test` (changelog page, compile, RSpec, RuboCop, `rake smoke`) and `jruby` (builds the `-java` gem), then `release` (environment `release`): signed build provenance for both gems, RubyGems trusted publishing through OIDC, no API key (the `-java` gem, then the C-extension gem; one RubyGems already serves is skipped when its checksum is ours and stops the run when it is not), then the tag and the GitHub release with notes from `bin/changelog-notes`, unless they exist.
+3. `release.yml`: `version` (are the tag `v<VERSION>` and its GitHub release still missing?) then `test` (changelog page, compile, RSpec, RuboCop, `rake smoke`) and `jruby` (builds the `-java` gem), then `release` (environment `release`): stops when the tag exists on another commit; signed build provenance for both gems, RubyGems trusted publishing through OIDC, no API key (the `-java` gem, then the C-extension gem; one RubyGems already serves is skipped when its checksum is ours and stops the run when it is not), then the tag and the GitHub release with notes from `bin/changelog-notes`, unless they exist (a draft that a stopped run left is completed).
 
 Rules:
 

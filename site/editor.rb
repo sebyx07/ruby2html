@@ -15,11 +15,14 @@ class Editor < Ruby2html::Component
   def view_template
     section class: 'pane', data: { language: @language.downcase }, aria: { labelledby: "#{@name}-heading" } do
       toolbar
-      p id: "#{@name}-notice", class: 'notice', hidden: true
+      div id: "#{@name}-bar", class: 'notice', hidden: true do
+        p '', id: "#{@name}-notice"
+        button 'Restore my draft', type: 'button', id: "#{@name}-restore"
+      end
       div class: 'editor' do
         pre '1', id: "#{@name}-lines", class: 'lines', aria: { hidden: true }
         textarea @examples.values.first.source,
-                 id: "#{@name}-source", spellcheck: 'false', autocapitalize: 'off', autocomplete: 'off', wrap: 'off',
+                 id: "#{@name}-source", spellcheck: 'false', autocapitalize: 'off', wrap: 'off',
                  aria: { labelledby: "#{@name}-heading", describedby: "#{@name}-hint" }
       end
       p @hint, id: "#{@name}-hint", class: 'hint'

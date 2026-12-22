@@ -6,21 +6,24 @@ export class TimeoutError extends Error {}
 export class CrashError extends Error {}
 
 const BOOT_LIMIT = 90_000; // a slow phone needs a while
+const STALL_LIMIT = 30_000; // without a single byte, however slow the connection
 
 export class Engine {
   #config;
   #createWorker;
   #onProgress;
+  #stallLimit;
   #parts;
   #worker;
   #ranCode = false; // the worker ran the code in the editor, which can redefine anything in it
   #queue = Promise.resolve();
 
   // createWorker(sources) starts a worker from JavaScript sources.
-  constructor(config, { createWorker, onProgress }) {
+  constructor(config, { createWorker, onProgress, stallLimit = STALL_LIMIT }) {
     this.#config = config;
     this.#createWorker = createWorker;
     this.#onProgress = onProgress;
+    this.#stallLimit = stallLimit;
   }
 
   static get supported() {
@@ -41,7 +44,10 @@ export class Engine {
   }
 
   async #perform(request, limit) {
-    // Code from a shared link must not choose what a later conversion prints.
+    // Code from a shared link must not choose what a later conversion prints: that is
+    // code to take along. `lint` stays, after every render, with the worker that ran
+    // the code: findings that it forges are about itself, and a new worker each time
+    // would take 0.6 s and more, a second one another 250 MB.
     if (request.op === 'convert' && this.#ranCode) this.#drop((await this.#ready()).worker);
     const { worker } = await this.#ready();
     try {
@@ -85,37 +91,64 @@ export class Engine {
 
   async #download() {
     const { runtime, wasm, worker, bundle } = this.#config;
-    const [runtimeText, script, bundleText, module] = await Promise.all([
-      text(runtime.url, { integrity: runtime.integrity }), text(worker), text(bundle), this.#compile(wasm),
-    ]);
-    return { runtime: runtimeText, script, bundle: bundleText, module };
+    const text = async (url, options) => new Response(await this.#get(url, options)).text();
+    try {
+      const [runtimeText, script, bundleText, module] = await Promise.all([
+        text(runtime.url, { integrity: runtime.integrity }), text(worker), text(bundle), this.#compile(wasm),
+      ]);
+      return { runtime: runtimeText, script, bundle: bundleText, module };
+    } catch (error) {
+      throw new DownloadError(error.message);
+    }
+  }
+
+  // The body of `url` as a stream. A connection can stall for good without an
+  // error; then the request, or the reading of its body, fails here.
+  async #get(url, { integrity, onBytes = () => {} } = {}) {
+    const stalled = new AbortController();
+    const reason = new Error(`nothing arrived for ${this.#stallLimit / 1000} seconds`);
+    let timer;
+    const expectMore = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => stalled.abort(reason), this.#stallLimit);
+    };
+    expectMore();
+    try {
+      const response = await fetch(url, { credentials: 'omit', integrity, signal: stalled.signal });
+      if (!response.ok) throw new Error(`${url} answered ${response.status}`);
+      return response.body.pipeThrough(new TransformStream({
+        transform(chunk, controller) {
+          expectMore();
+          onBytes(chunk.length);
+          controller.enqueue(chunk);
+        },
+        flush: () => clearTimeout(timer),
+      }));
+    } catch (error) {
+      clearTimeout(timer);
+      throw error;
+    }
   }
 
   // fetch's own `integrity` option hides the body until all of it has arrived,
   // which leaves nothing to show for 8 MB. So the digest is checked here, before
   // the module is used, and it compiles while it downloads.
   async #compile({ url, bytes, integrity }) {
-    const response = await get(url);
     let received = 0;
-    const counted = response.body.pipeThrough(new TransformStream({
-      transform: (chunk, controller) => {
-        received += chunk.length;
+    const body = await this.#get(url, {
+      onBytes: (count) => {
+        received += count;
         this.#onProgress(Math.min(received / bytes, 1));
-        controller.enqueue(chunk);
       },
-    }));
-    const [toCompile, toCheck] = counted.tee();
+    });
+    const [toCompile, toCheck] = body.tee();
     const headers = { 'Content-Type': 'application/wasm' };
-    try {
-      const [module, data] = await Promise.all([
-        WebAssembly.compileStreaming(new Response(toCompile, { headers })), new Response(toCheck).arrayBuffer(),
-      ]);
-      const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', data));
-      if (`sha384-${btoa(String.fromCharCode(...digest))}` !== integrity) throw new Error(`${url} has another checksum`);
-      return module;
-    } catch (error) {
-      throw new DownloadError(error.message);
-    }
+    const module = WebAssembly.compileStreaming(new Response(toCompile, { headers }));
+    module.catch(() => {}); // a failed download is reported by the next line, which knows why
+    const data = await new Response(toCheck).arrayBuffer();
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', data));
+    if (`sha384-${btoa(String.fromCharCode(...digest))}` !== integrity) throw new Error(`${url} has another checksum`);
+    return module;
   }
 }
 
@@ -127,18 +160,4 @@ function answer(worker, message, limit) {
     worker.onerror = settle((event) => reject(new CrashError(event.message ?? 'the worker did not start')));
     worker.postMessage(message);
   });
-}
-
-async function get(url, options = {}) {
-  try {
-    const response = await fetch(url, { credentials: 'omit', ...options });
-    if (!response.ok) throw new Error(`${url} answered ${response.status}`);
-    return response;
-  } catch (error) {
-    throw new DownloadError(error.message);
-  }
-}
-
-async function text(url, options) {
-  return (await get(url, options)).text();
 }

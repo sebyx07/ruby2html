@@ -9,10 +9,10 @@
 #   bin/engine jruby:10.0                another image tag (alpine:3.3 is ruby:3.3-alpine)
 #   bin/engine --pull jruby              take the newest image and gems first, as CI does
 #
-# The checkout is mounted read-only and copied inside the container (without build output,
-# .git, tmp/ and log/), so nothing is written to it. The command runs in that copy, on the gems of
-# gemfiles/standalone.gemfile, after `rake compile`. Gems are kept in the docker volume
-# ruby2html-<engine>-gems.
+# The container gets a copy of the files git tracks and of new files it does not ignore, and no
+# access to the checkout: nothing is written to it, and third-party gems never see .env or
+# config/master.key. The command runs in that copy, on the gems of gemfiles/standalone.gemfile,
+# after `rake compile`. Gems are kept in the docker volume ruby2html-<engine>-gems.
 # Not run here: the advisory audit, which CI's job adds to `rake compile`.
 #
 # Exit: the command's own status · 2 usage · 75 docker is missing or not running.
@@ -53,26 +53,26 @@ shift
 
 docker info >/dev/null 2>&1 || { echo 'bin/engine: docker is not installed or not running' >&2; exit 75; }
 
-image="ruby2html-$engine"
-printf 'FROM %s\n%s\n' "$base" "$prepare" | docker build --quiet ${pull[@]+"${pull[@]}"} --tag "$image" - >/dev/null
+# Run by its id: another run may build the same name again before this one starts.
+image=$(printf 'FROM %s\n%s\n' "$base" "$prepare" |
+  docker build --quiet --tag "ruby2html-$engine:${tag:-latest}" ${pull[@]+"${pull[@]}"} -)
 
 # A terminal only when there is one: agents, hooks and CI have none.
 tty=()
-if [ -t 0 ] && [ -t 1 ]; then tty=(--interactive --tty); fi
+interactive=()
+if [ -t 0 ] && [ -t 1 ]; then
+  tty=(--tty)
+  interactive=(--interactive)
+fi
 
 # shellcheck disable=SC2016  # expanded in the container
-exec docker run --rm --init ${tty[@]+"${tty[@]}"} \
-  --mount "type=bind,source=$PWD,target=/checkout,readonly" \
+container=$(docker create --rm --init ${tty[@]+"${tty[@]}"} ${interactive[@]+"${interactive[@]}"} \
+  --workdir /work \
   --mount "type=volume,source=ruby2html-$engine-gems,target=/gems" \
   --env BUNDLE_PATH=/gems \
   --env "REFRESH=${pull[*]:+1}" \
   --env BUNDLE_GEMFILE=/work/gemfiles/standalone.gemfile \
   --entrypoint sh "$image" -euc '
-    mkdir /work
-    cd /work
-    tar -C /checkout --exclude=./.git --exclude=./tmp --exclude=./log --exclude=./pkg --exclude=./storage \
-      --exclude=./lib/ruby2html --exclude="./gemfiles/*.lock" --exclude="*.jar" -cf - . | tar -xf -
-    mkdir tmp log
     ruby -v
     # There is no lockfile: `check` accepts what the volume has, `install` looks for newer gems.
     { [ -z "$REFRESH" ] && bundle check >/dev/null 2>&1; } || bundle install --quiet
@@ -85,4 +85,15 @@ exec docker run --rm --init ${tty[@]+"${tty[@]}"} \
     # TruffleRuby has no native code: that was the run above.
     ruby -e "exit RUBY_ENGINE == %(truffleruby)" || RUBY2HTML_DISABLE_EXT=1 bundle exec rake spec:standalone
     exec ruby bin/gem-smoke
-  ' sh "$@"
+  ' sh "$@")
+trap 'docker rm --force "$container" >/dev/null' EXIT
+
+git ls-files -z --cached --others --exclude-standard |
+  while IFS= read -r -d '' file; do
+    # A deleted file stays in the index until the deletion is staged.
+    if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\0' "$file"; fi
+  done |
+  tar --null -T - -cf - |
+  docker cp - "$container:/work" >/dev/null
+
+exec docker start --attach ${interactive[@]+"${interactive[@]}"} "$container"

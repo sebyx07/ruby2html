@@ -94,6 +94,11 @@ RSpec.describe 'playground site' do
       expect(@page.at('#preview')['srcdoc']).to include('<h1>Hello from Ruby</h1>')
     end
 
+    it 'has nothing to open in Write before a conversion' do
+      expect(@page.at('#convert-open')).to have_attribute('disabled')
+      expect(%w[#write-bar #convert-bar].map { |id| @page.at(id) }).to all(have_attribute('hidden'))
+    end
+
     it 'names every control' do
       controls = @page.css('button, textarea, select, input, iframe, [role=tabpanel], [role=region]')
       nameless = controls.reject do |control|
@@ -143,11 +148,32 @@ RSpec.describe 'playground site' do
       expect(answers.map { |answer| answer['html'] || answer['error']['type'] }).to eq(['<p>1</p>', '<p>2</p>', 'NameError'])
     end
 
-    it 'cuts output that is too long to show' do
-      answer, = ask(['render', "p 'x' * 1_000_000"])
+    it 'ends a render that fills the page, and shows its beginning' do
+      long, endless = ask(['render', "p 'x' * 1_000_000"], ['render', "begin\n  loop { p 'x' }\nrescue Exception\n  h1 'caught'\nend"])
 
-      expect(answer).to include('bytes' => 1_000_007, 'truncated' => true)
-      expect(answer['html'].size).to be < 500_000
+      expect(long).to include('bytes' => 300_000, 'truncated' => true, 'html' => start_with('<p>xxx'))
+      expect(endless).to include('bytes' => 300_000, 'truncated' => true, 'html' => start_with('<p>x</p><p>x</p>'))
+    end
+
+    it 'keeps the beginning of what the code prints and of an error message' do
+      printed, error = ask(['render', "3.times { puts 'x' * 1_000_000 }\nh1 'done'"], ['render', "raise 'x' * 1_000_000"])
+
+      expect(printed).to include('html' => '<h1>done</h1>', 'printed' => 'x' * 10_000)
+      expect(error['error']).to include('type' => 'RuntimeError', 'message' => 'x' * 10_000)
+    end
+
+    it 'names the classes of the code as the code does' do
+      answers = ask(['render', "class Oops < StandardError; end\nraise Oops, 'mine'"], ['render', "class Card; end\nCard.new.title"])
+
+      expect(answers.map { |answer| answer['error'].values_at('type', 'message') })
+        .to eq([['Oops', 'mine'], ['NoMethodError', "undefined method 'title' for an instance of Card"]])
+    end
+
+    it 'stops indenting deeply nested HTML, which would need gigabytes of spaces' do
+      answer, = ask(['render', "component '<div>' * 25_000 + '</div>' * 25_000"])
+
+      expect(answer).to include('bytes' => 275_000, 'truncated' => false)
+      expect(answer['pretty'].size).to be < 5_000_000
     end
 
     it 'indents HTML for reading, and leaves preformatted text alone' do

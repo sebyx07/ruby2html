@@ -9,8 +9,10 @@ none() { echo 'bin/stop: no server is running'; exit 0; }
 
 pid=$(cat tmp/pids/server.pid 2>/dev/null) || none
 
-# The file outlives a killed server, and its pid can belong to something else by now.
-is_server() { ps -o args= -p "$pid" 2>/dev/null | grep -Eq 'puma|rails'; }
+# The file outlives a killed server, and its pid can belong to something else by now, also to the
+# server of another checkout: this one runs in this directory. (macOS has no /proc.)
+directory() { readlink "/proc/$pid/cwd" 2>/dev/null || lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'; }
+is_server() { ps -o args= -p "$pid" 2>/dev/null | grep -Eq 'puma|rails' && [ "$(directory)" = "$(pwd -P)" ]; }
 
 is_server || none
 kill "$pid"
@@ -18,4 +20,4 @@ for _ in {1..50}; do
   is_server || { echo 'bin/stop: stopped'; exit 0; }
   sleep 0.1
 done
-kill -KILL "$pid"
+! is_server || kill -KILL "$pid"

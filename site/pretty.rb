@@ -15,6 +15,7 @@ module Playground
     ].freeze
     VERBATIM = %w[pre script style textarea].freeze
     TAG = %r{<(?<close>/)?(?<name>[a-zA-Z][^\s/>]*)(?:[^>"']|"[^"]*"|'[^']*')*>}
+    DEEPEST = 30 # levels of indentation: thousands of nested elements would need gigabytes of spaces
     OTHER = /<!--.*?-->|<![^>]*>|[^<]+|</m # comment, doctype, text, a stray <
 
     def self.format(html)
@@ -87,7 +88,7 @@ module Playground
 
         depth = @open.size
         depth -= 1 if @open.any? && @open.last.last == @lines.size
-        @lines << (('  ' * depth) + @line.strip)
+        @lines << (('  ' * [depth, DEEPEST].min) + @line.strip)
         @line = +''
       end
   end

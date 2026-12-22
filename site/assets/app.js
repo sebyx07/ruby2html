@@ -56,6 +56,9 @@ function count(number, noun) {
 class Pane {
   #timer;
   #turn = 0;
+  #notice = '';
+  #own = false; // the visitor has typed in it
+  #drafts = []; // what the visitor had typed, when something else took its place
 
   // show(source, wanted) asks Ruby (see ask) and displays the answer; wanted()
   // turns false once a newer request has replaced this one.
@@ -63,7 +66,7 @@ class Pane {
     this.name = name;
     this.show = show;
     this.held = false; // the code came from elsewhere: only the button runs it
-    for (const part of ['source', 'lines', 'example', 'run', 'share', 'notice', 'messages', 'output', 'facts']) {
+    for (const part of ['source', 'lines', 'example', 'run', 'share', 'bar', 'notice', 'restore', 'messages', 'output', 'facts', 'open']) {
       this[part] = $(`${name}-${part}`);
     }
 
@@ -72,6 +75,7 @@ class Pane {
     this.source.addEventListener('keydown', (event) => this.#key(event));
     this.run.addEventListener('click', () => this.go());
     this.share.addEventListener('click', () => share(this));
+    this.restore.addEventListener('click', () => this.#restoreDraft());
     this.example.addEventListener('change', () => {
       this.loadExample(this.example.value);
       this.go();
@@ -82,14 +86,15 @@ class Pane {
     this.load(config.examples[this.name][key], { example: key });
   }
 
-  load(source, { example = '', notice = '' }) {
+  load(source, { example = '', notice = '', own = false }) {
     clearTimeout(this.#timer); // or an edit just before would run what comes now
+    this.#keepDraft('push');
+    this.#own = own;
     this.source.value = source;
     this.source.scrollTop = 0;
     this.example.value = example;
     this.held = notice !== '';
-    this.notice.hidden = !this.held;
-    this.notice.textContent = notice;
+    this.#notify(notice);
     this.#turn += 1; // an answer about the code that was here is no longer wanted
     this.#number();
     this.say();
@@ -97,7 +102,7 @@ class Pane {
 
   go() {
     this.held = false;
-    this.notice.hidden = true;
+    this.#notify('');
     if ($('engine').dataset.phase === 'failed') return start();
     this.#refresh();
   }
@@ -121,11 +126,13 @@ class Pane {
 
   // The output is older than the code.
   outdated() {
+    this.#offer(false);
     this.output.classList.add('stale');
     this.facts.textContent = this.output.textContent ? 'From before the error' : '';
   }
 
   current(facts = '') {
+    this.#offer(this.output.textContent !== '');
     this.output.classList.remove('stale');
     this.facts.textContent = facts;
   }
@@ -171,7 +178,43 @@ class Pane {
     return { type: 'Ruby is not running', message: error.message };
   }
 
+  // "Open in Write" is for the output of the code in the editor, not of older code.
+  #offer(available) {
+    if (this.open) this.open.disabled = !available;
+  }
+
+  // Nothing typed is lost to an example, a link or a conversion.
+  #keepDraft(where) {
+    if (!this.#own || !this.source.value.trim()) return;
+    const notice = this.held ? this.#notice || `Press ${this.run.textContent} to try this again.` : '';
+    this.#drafts[where]({ source: this.source.value, notice });
+    this.#own = false;
+  }
+
+  // The latest one; the draft it replaces goes to the end of the line, so that
+  // pressing the button again reaches all of them.
+  #restoreDraft() {
+    const { source, notice } = this.#drafts.pop();
+    this.#keepDraft('unshift');
+    if (notice) {
+      hold(this, source, notice, { own: true });
+    } else {
+      this.load(source, { own: true });
+      this.go();
+    }
+    this.source.focus();
+  }
+
+  #notify(notice) {
+    this.#notice = notice;
+    this.notice.textContent = notice || 'Your draft is kept.';
+    this.restore.hidden = !this.#drafts.length;
+    this.bar.hidden = !notice && !this.#drafts.length;
+  }
+
   #edited() {
+    this.#own = true;
+    this.#offer(false);
     this.#number();
     this.example.value = '';
     clearTimeout(this.#timer);
@@ -180,6 +223,7 @@ class Pane {
 
   #refresh() {
     clearTimeout(this.#timer);
+    this.#offer(false);
     this.#turn += 1;
     const turn = this.#turn;
     return this.show(this.source.value, () => turn === this.#turn);
@@ -250,10 +294,24 @@ const write = new Pane('write', async (source, wanted) => {
 function showPage(answer) {
   page = answer;
   const size = `${answer.bytes.toLocaleString('en')} bytes`;
-  write.current(answer.truncated ? `${size}, cut short here` : size);
-  $('preview').srcdoc = trusted.createHTML(answer.preview);
+  write.current(answer.truncated ? `The first ${size}` : size);
+  showPreview(answer.preview);
   showMarkup();
 }
+
+// A link may still name its own frame as its target. The policy blocks where it
+// leads, which leaves an empty frame, so the preview is put back.
+let previewLoading = true;
+
+function showPreview(html) {
+  previewLoading = true;
+  $('preview').srcdoc = trusted.createHTML(html);
+}
+
+$('preview').addEventListener('load', () => {
+  if (previewLoading) previewLoading = false;
+  else showPreview($('preview').srcdoc);
+});
 
 function showMarkup() {
   const view = document.querySelector('input[name=view]:checked').value;
@@ -295,12 +353,12 @@ $('convert-open').addEventListener('click', () => {
 });
 
 // Code to look at first: nothing runs, and no older output stands next to it.
-function hold(pane, source, notice) {
-  pane.load(source, { notice });
+function hold(pane, source, notice, { own = false } = {}) {
+  pane.load(source, { notice, own });
   announce(notice);
   if (pane === write) {
     page = { html: '', pretty: '' };
-    $('preview').srcdoc = trusted.createHTML('');
+    showPreview('');
   }
   pane.output.textContent = '';
   pane.current('Not run yet');
@@ -441,7 +499,14 @@ async function start() {
 $('retry').addEventListener('click', start);
 window.addEventListener('hashchange', openLink);
 
-// A reload keeps what a browser restores into the form; the examples don't match it.
-for (const pane of [write, convert]) pane.loadExample(Object.keys(config.examples[pane.name])[0]);
+// On the way back from another page, and in some after a reload, a browser puts
+// the visitor's code back into the form, at the latest before pageshow. It waits
+// for the button: it may once have come with a link.
+await new Promise((shown) => { window.addEventListener('pageshow', shown, { once: true }); });
+for (const pane of [write, convert]) {
+  const found = pane.source.value;
+  if (found === pane.source.defaultValue) pane.loadExample(Object.keys(config.examples[pane.name])[0]);
+  else hold(pane, found, `This is what you had here. Press ${pane.run.textContent} to go on.`, { own: true });
+}
 await openLink();
 await start();

@@ -61,6 +61,7 @@ button, select {
 select { max-width: 14rem; padding-inline: 8px; }
 
 button:hover, select:hover { border-color: var(--quiet); }
+button:disabled { border-color: var(--rule); color: var(--quiet); cursor: default; opacity: .6; transition: opacity .2s .5s; } /* not on every key */
 
 :focus-visible { outline: 2px solid var(--html); outline-offset: 2px; }
 
@@ -175,7 +176,8 @@ nav { display: flex; gap: 16px; margin-left: auto; }
 #preview { width: 100%; height: 18rem; border: 0; background: #fff; color-scheme: light; }
 
 /* Messages */
-.notice { margin: 0; padding: 8px 16px; border-bottom: 1px solid var(--rule); background: var(--notice); }
+.notice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 8px 16px; border-bottom: 1px solid var(--rule); background: var(--notice); }
+.notice p { margin: 0; }
 .hint { margin: 0; padding: 6px 16px; border-top: 1px solid var(--rule); color: var(--quiet); font-size: 14px; }
 
 .messages { overflow: auto; }
@@ -185,7 +187,7 @@ nav { display: flex; gap: 16px; margin-left: auto; }
 
 .problem { padding: 10px 16px; border-left: 4px solid var(--error); }
 .problem strong { color: var(--error); }
-.problem pre { margin-top: 6px; }
+.problem pre { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .problem p { margin: 6px 0 0; color: var(--quiet); }
 
 .findings { margin: 0; padding: 0; list-style: none; }

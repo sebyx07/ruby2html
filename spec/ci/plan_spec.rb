@@ -181,6 +181,15 @@ RSpec.describe 'CI plan and CI OK' do
       expect(gated_by[nil].filter_map { |job| jobs.fetch(job)['if'] }).to be_empty
     end
 
+    # A change of the Rails integration skips the jobs gated by `ext`.
+    it 'runs the Rails specs on every build of the extension, whatever changed' do
+      rails_specs = %r{\brspec spec/gem\b(?!/)|\brake spec:gem\b|\bspec/gem/rails\b}
+      jobs_with_rails_specs = jobs.select { |_name, job| job['steps'].any? { |step| step['run'].to_s.match?(rails_specs) } }.keys
+
+      expect(jobs_with_rails_specs).to include('rails', 'strict-ext', 'sanitizers')
+      expect(gated_by['ext'] & jobs_with_rails_specs).to be_empty
+    end
+
     it 'passes when every job succeeded, and fails when any did not' do
       expect(ci_ok?).to be(true)
       jobs.fetch('ci-ok').fetch('needs').product(%w[failure cancelled skipped]) do |job, result|

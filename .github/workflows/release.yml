@@ -34,6 +34,12 @@ jobs:
       tag: ${{ steps.v.outputs.tag }}
       due: ${{ steps.v.outputs.due }} # false: tagged and released, so the gems are out too
     steps:
+      - name: Only main is released
+        run: |
+          if [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::This run is for $GITHUB_REF. Releases are made from main."
+            exit 1
+          fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
@@ -132,6 +138,19 @@ jobs:
         with:
           persist-credentials: false
 
+      # The GitHub release takes the tag that exists, `--target` counts only for a new one: on
+      # another commit it would present these gems as built from that one.
+      - name: The tag is missing, or on the commit of this run
+        env:
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          refs=$(git ls-remote origin "refs/tags/$TAG" "refs/tags/$TAG^{}") # an annotated tag, then its commit
+          commit=$(tail -n 1 <<<"$refs" | cut -f 1)
+          if [ -n "$commit" ] && [ "$commit" != "$GITHUB_SHA" ]; then
+            echo "::error::Tag $TAG is on commit $commit, this run is of $GITHUB_SHA. If a run of the tagged commit published a gem, use 'Re-run failed jobs' on that run. If RubyGems does not have $TAG, the tag is a mistake: the owner deletes it, then this job can run again."
+            exit 1
+          fi
+
       - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: .ruby-version
@@ -141,6 +160,8 @@ jobs:
         with:
           name: java-gem
 
+      # Not an artifact like the -java gem: RubyGems writes a fixed date into the archive (1980, unless
+      # SOURCE_DATE_EPOCH is set), so a second run of this commit builds the same file.
       - name: Build the C-extension gem
         run: gem build ruby2html.gemspec
 
@@ -199,15 +220,24 @@ jobs:
           GEMS: ${{ steps.unpublished.outputs.gems }}
         run: for gem in $GEMS; do gem push "$gem"; done
 
+      # Publishing the release creates the tag, unless it exists.
       - name: Tag + GitHub release from the changelog page
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
-          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = false ]; then
+          draft=$(gh release view "$TAG" --json isDraft --jq .isDraft) || draft=missing
+          if [ "$draft" = false ]; then
             echo "$TAG is already released"
             exit 0
           fi
           bin/changelog-notes "$TAG" > release-notes.md
-          # Creates the tag too, on this commit, unless it exists.
-          gh release create "$TAG" ruby2html-*.gem --title "$TAG" --target "$GITHUB_SHA" --notes-file release-notes.md
+          release=(--title "$TAG" --target "$GITHUB_SHA" --notes-file release-notes.md)
+          if [ "$draft" = true ]; then
+            # `gh release create` works on a draft and publishes it last. A run stopped in between
+            # leaves it, and another `create` would make a second release next to it.
+            gh release upload "$TAG" ruby2html-*.gem --clobber
+            gh release edit "$TAG" --draft=false "${release[@]}"
+          else
+            gh release create "$TAG" ruby2html-*.gem "${release[@]}"
+          fi

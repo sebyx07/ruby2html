@@ -9,16 +9,16 @@ require 'tmpdir'
 RSpec.describe 'bin/bench-compare' do
   let(:root) { File.expand_path('../..', __dir__) }
 
+  # The script defines top-level methods and constants, so it is loaded in a process of its own.
+  def compare(cases)
+    code = 'load ARGV.shift; puts JSON.generate(JSON.parse(ARGV.shift).map { |base, work| BenchCompare.compare(base, work) })'
+    out, status = Open3.capture2(RbConfig.ruby, '-rjson', '-e', code, File.join(root, 'bin/bench-compare'), JSON.generate(cases))
+    raise 'bin/bench-compare did not load' unless status.success?
+
+    JSON.parse(out)
+  end
+
   describe 'the verdict' do
-    # The script defines top-level methods and constants, so it is loaded in a process of its own.
-    def compare(cases)
-      code = 'load ARGV.shift; puts JSON.generate(JSON.parse(ARGV.shift).map { |base, work| BenchCompare.compare(base, work) })'
-      out, status = Open3.capture2(RbConfig.ruby, '-rjson', '-e', code, File.join(root, 'bin/bench-compare'), JSON.generate(cases))
-      raise 'bin/bench-compare did not load' unless status.success?
-
-      JSON.parse(out)
-    end
-
     it 'needs rounds that separate and a median that moved' do
       base = [100, 101, 99, 100, 102, 98]
       results = compare([
@@ -34,6 +34,41 @@ RSpec.describe 'bin/bench-compare' do
       expect(results.map { |result| result['verdict'] }).to eq(%w[faster slower noise noise noise noise faster])
       expect(results.first).to include('change' => 0.1, 'p' => 0.0022)
       expect(results.first['base']).to eq('ips' => 100.0, 'spread' => 0.0075, 'samples' => base)
+    end
+  end
+
+  describe 'the significance of tied rounds' do
+    it 'comes from the exact distribution with ties' do
+      # By hand: of the 252 ways to deal the ten rounds of the first case, 2 are this far apart on
+      # each side; in the second, the eight rounds of one side are 8 of the 10 slow ones in 45 of
+      # 12,870 ways, on each side.
+      results = compare([
+        [[96, 97, 98, 99, 100], [100, 110, 111, 112, 113]],
+        [[100] * 8, ([100] * 2) + ([110] * 6)],
+        [[100] * 8, [100] * 8]
+      ])
+
+      expect(results.map { |result| result.values_at('p', 'verdict') })
+        .to eq([[(4 / 252.0).round(4), 'noise'], [(90 / 12_870.0).round(4), 'faster'], [1.0, 'noise']])
+    end
+  end
+
+  describe 'a benchmark process' do
+    it 'runs without YJIT when the report says so, also where the environment turns it on' do
+      skip 'this Ruby has no YJIT' unless defined?(RubyVM::YJIT)
+
+      Dir.mktmpdir do |dir|
+        script = File.join(dir, 'empty_bench.rb')
+        File.write(script, '')
+        code = 'load ARGV.shift; puts JSON.generate([yjit?, bench_process([ARGV.shift], group: %(spec))[%(yjit)]])'
+        runs = ['1', nil].map do |no_yjit|
+          out, = Open3.capture2({ 'BENCH_NO_YJIT' => no_yjit, 'RUBY_YJIT_ENABLE' => '1' },
+                                RbConfig.ruby, '-e', code, File.join(root, 'bin/bench-report'), script)
+          JSON.parse(out)
+        end
+
+        expect(runs).to eq([[false, false], [true, true]])
+      end
     end
   end
 
@@ -100,14 +135,22 @@ RSpec.describe 'bin/bench-compare' do
       out
     end
 
+    def bench_compare(*args)
+      Open3.capture3(RbConfig.ruby, File.join(project, 'bin/bench-compare'), 'HEAD', '--rounds', '1', '--time', '0.1', *args)
+    end
+
+    # A script that uses what only the working tree has cannot run on the ref.
+    def write_new_bench
+      write('lib/gem/ruby2html/added.rb', '')
+      write_bench('new_bench', "require 'ruby2html/added'; x.report('new') { nil }")
+    end
+
     it 'measures each side with its own extension and leaves the checkout alone' do
       write_extension(milliseconds: 1)
-      write('lib/gem/ruby2html/added.rb', '')
-      write_bench('new_bench', "require 'ruby2html/added'; x.report('new') { nil }") # cannot run on the ref
+      write_new_bench
       before = git('status', '--porcelain')
 
-      out, err, status = Open3.capture3(RbConfig.ruby, File.join(project, 'bin/bench-compare'), 'HEAD', '--json',
-                                        '--rounds', '1', '--time', '0.1', '--only', 'bench delay|new')
+      out, err, status = bench_compare('--json', '--only', 'bench delay|new')
       raise err unless status.success?
 
       report = JSON.parse(out)
@@ -119,6 +162,14 @@ RSpec.describe 'bin/bench-compare' do
       expect(report['skipped']).to match('new_bench.rb' => /\Adoes not run on HEAD: .*cannot load such file/)
       expect(git('status', '--porcelain')).to eq(before)
       expect(Dir.children(File.join(project, 'tmp/bench-compare'))).to be_empty
+    end
+
+    it 'fails when nothing could be compared, and says why' do
+      write_new_bench
+      out, _err, status = bench_compare('--only', 'new')
+
+      expect(status.exitstatus).to eq(1)
+      expect(out).to include('not compared: new_bench.rb (does not run on HEAD: ')
     end
 
     it 'refuses an unknown ref' do

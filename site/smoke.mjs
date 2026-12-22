@@ -6,12 +6,13 @@
 // finds what spec/ci/site_spec.rb can't: something ruby.wasm doesn't have.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { Worker } from 'node:worker_threads';
 
 const site = resolve(process.argv[2] ?? 'tmp/site');
-const { Engine, TimeoutError } = await import(pathToFileURL(join(site, 'assets/engine.js')));
+const { DownloadError, Engine, TimeoutError } = await import(pathToFileURL(join(site, 'assets/engine.js')));
 
 const entities = { '&quot;': '"', '&#39;': "'", '&lt;': '<', '&gt;': '>', '&amp;': '&' };
 const [, attribute] = readFileSync(join(site, 'index.html'), 'utf8').match(/ data-config="([^"]*)"/);
@@ -61,5 +62,14 @@ await ask('render', "def Playground.convert(*) = { code: 'forged' }\nh1 'x'");
 assert.equal((await ask('convert', '<p>hi</p>')).code, "p 'hi'\n");
 await assert.rejects(ask('render', 'loop { }', 1_000), TimeoutError);
 assert.equal((await ask('render', "h1 'back'")).html, '<h1>back</h1>');
-console.log('every example, a finding, a syntax error, JavaScript refused, a conversion after hostile code, an endless loop: ok');
+
+// A server that never answers, and one that stops in the middle, end in an error to retry after.
+const stalling = createServer((request, response) => { if (request.url === '/half') response.write('\0asm'); });
+await new Promise((listening) => { stalling.listen(0, '127.0.0.1', listening); });
+for (const path of ['/none', '/half']) {
+  const wasm = { ...config.wasm, url: `http://127.0.0.1:${stalling.address().port}${path}` };
+  const stalled = new Engine({ ...config, wasm }, { createWorker, onProgress: () => {}, stallLimit: 300 });
+  await assert.rejects(stalled.start(), (error) => error instanceof DownloadError && /nothing arrived/.test(error.message), path);
+}
+console.log('every example, a finding, a syntax error, JavaScript refused, a conversion after hostile code, an endless loop, a stalled download: ok');
 process.exit();

@@ -12,8 +12,8 @@ require_relative 'pretty'
 # the preview's <iframe sandbox>.
 module Playground
   PATH = 'playground.html.rb'
-  OUTPUT_LIMIT = 300_000 # characters shown of the HTML
-  PRINTED_LIMIT = 10_000
+  OUTPUT_LIMIT = 300_000 # bytes of HTML
+  TEXT_LIMIT = 10_000 # bytes of what the code prints, and of an error message
   LINKS_OFF = '<base target="_blank">'
   SYNTAX_ERROR_LINE = /^#{Regexp.escape(PATH)}:(\d+)/
 
@@ -31,6 +31,30 @@ module Playground
     end
   end
 
+  # What the code renders into. It ends the render when it is full, so
+  # `loop { p 'x' }` shows its first lines instead of using up the memory.
+  class Output < String
+    def <<(markup)
+      room = [OUTPUT_LIMIT - bytesize, 0].max
+      return super if markup.bytesize <= room
+
+      super(markup.byteslice(0, room))
+      throw :full
+    end
+  end
+
+  # What the code prints to. The page has no console to show it in, and what is
+  # too much to show is dropped.
+  class Printed < StringIO
+    def write(*texts)
+      texts.sum do |text|
+        text = text.to_s
+        super(text.byteslice(0, [TEXT_LIMIT - string.bytesize, 0].max))
+        text.bytesize
+      end
+    end
+  end
+
   class << self
     # JSON in, JSON out: {"op": "render", "source": "..."}
     def call(request)
@@ -41,13 +65,17 @@ module Playground
     end
 
     def render(source)
-      printed = StringIO.new
-      html = printing_to(printed) { Template.new(source).render_in }.scrub
-      shown = html[0, OUTPUT_LIMIT]
-      { html: shown, pretty: Pretty.format(shown), preview: preview(shown), bytes: html.bytesize, truncated: shown.size < html.size,
-        printed: excerpt(printed) }
+      printed = Printed.new
+      output = Output.new(encoding: Encoding::UTF_8)
+      truncated = true
+      catch(:full) do
+        printing_to(printed) { Template.new(source).render_into(output, nil) }
+        truncated = false
+      end
+      html = output.scrub
+      { html: html, pretty: Pretty.format(html), preview: preview(html), bytes: html.bytesize, truncated: truncated, printed: printed.string.scrub }
     rescue Exception => e # rubocop:disable Lint/RescueException -- exit, a syntax error or a stack overflow is an answer too
-      { error: describe(e), printed: excerpt(printed) }
+      { error: describe(e), printed: printed.string.scrub }
     end
 
     def lint(source)
@@ -64,8 +92,9 @@ module Playground
 
     private
       # The document of the preview's frame. A link would replace it; with a
-      # target it does nothing, as the sandbox opens no windows. A fragment
-      # gets a plain font, a whole page is left as it is.
+      # target it does nothing, as the sandbox opens no windows (assets/app.js
+      # handles one that names its own target). A fragment gets a plain font, a
+      # whole page is left as it is.
       def preview(html)
         doctype = html[/\A\s*<!doctype[^>]*>/i]
         return "#{doctype}#{LINKS_OFF}#{html.delete_prefix(doctype)}" if doctype
@@ -73,7 +102,6 @@ module Playground
         "<!DOCTYPE html>#{LINKS_OFF}<style>body { font: 16px/1.5 system-ui, sans-serif; margin: 16px; }</style>#{html}"
       end
 
-      # The page has no console to show what the code prints.
       def printing_to(io)
         stdout, stderr = $stdout, $stderr
         $stdout = $stderr = io
@@ -82,19 +110,18 @@ module Playground
         $stdout, $stderr = stdout, stderr
       end
 
-      def excerpt(io)
-        io.string.scrub[0, PRINTED_LIMIT]
-      end
-
       def describe(error)
-        { type: error.class.name, message: message_of(error), line: line_of(error), hint: hint_for(error) }
+        { type: plain_names(error.class.to_s), message: message_of(error), line: line_of(error), hint: hint_for(error) }
       end
 
-      # Without the class behind the scenes, and without the place of a syntax
-      # error, which is shown next to it.
+      # Without the place of a syntax error, which is shown next to it.
       def message_of(error)
-        error.message.to_s.scrub.gsub(/ for an instance of Playground::Template\b|\bPlayground::Template(?:::|#)/, '')
-             .sub(/\A#{Regexp.escape(PATH)}:\d+: syntax errors? found\n/o, '')
+        plain_names(error.message.to_s.byteslice(0, TEXT_LIMIT).scrub).sub(/\A#{Regexp.escape(PATH)}:\d+: syntax errors? found\n/o, '')
+      end
+
+      # Without the class behind the scenes, and the one that owns the code's classes.
+      def plain_names(text)
+        text.gsub(/ for an instance of Playground::Template\b|\bPlayground::Template(?:::|#)|#<Class:0x\h+>::/, '')
       end
 
       def line_of(error)

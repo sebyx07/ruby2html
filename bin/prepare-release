@@ -37,7 +37,7 @@ abort "#{version} is not above the current version #{current}" unless Gem::Versi
 page = "docs/changelog/#{version}.md"
 abort "#{page} already exists" if File.exist?(path(page))
 notes = read('docs/changelog/unreleased.md').sub(/\A# .*\n/, '').strip
-abort 'docs/changelog/unreleased.md has no notes: nothing to release' if notes.empty?
+abort 'docs/changelog/unreleased.md has no notes: nothing to release' unless notes.gsub(/<!--.*?-->/m, '').match?(/^- \S/)
 
 today = Date.today.iso8601
 rows = "#{UNRELEASED_ROW} | On `main`, not on RubyGems yet |\n| [#{version}](#{page}) | #{today} | #{summary.strip} |\n"

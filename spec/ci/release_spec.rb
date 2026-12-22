@@ -3,6 +3,7 @@
 require 'digest'
 require 'json'
 require 'open3'
+require 'rbconfig'
 require 'tmpdir'
 require 'yaml'
 
@@ -37,6 +38,77 @@ RSpec.describe 'the release workflow' do
     log, status = Open3.capture2e(env, 'bash', '-e', '-c', step.fetch('run'), chdir: @dir)
     outputs = File.readlines(path('outputs'), chomp: true).to_h { |line| line.split('=', 2) }
     [status.success?, outputs, log]
+  end
+
+  describe 'the tag' do
+    let(:step) { steps.find { |candidate| candidate['run'].to_s.include?('git ls-remote') } }
+    let(:origin) { path('origin') }
+
+    def git(*args)
+      identity = %w[-c user.name=ci -c user.email=ci@example.com -c commit.gpgsign=false -c tag.gpgsign=false]
+      out, status = Open3.capture2e('git', '-C', @dir, *identity, *args)
+      raise "git #{args.join(' ')}: #{out}" unless status.success?
+
+      out.strip
+    end
+
+    # The checkout of the run, whose origin has one more commit. Returns both: this run's, the other.
+    before do
+      git('init', '--quiet', origin)
+      @commit, @other = Array.new(2) do |number|
+        git('-C', origin, 'commit', '--quiet', '--allow-empty', '-m', number.to_s)
+        git('-C', origin, 'rev-parse', 'HEAD')
+      end
+      git('init', '--quiet')
+      git('remote', 'add', 'origin', origin)
+    end
+
+    def accepted? = run_step(step, 'GITHUB_SHA' => @commit).first
+
+    it 'may be missing' do
+      expect(accepted?).to be(true)
+    end
+
+    { 'a lightweight tag' => [], 'an annotated tag' => %w[-m notes] }.each do |kind, options|
+      it "may be #{kind} on the commit of this run, not on another one" do
+        git('-C', origin, 'tag', *options, 'v9.8.7', @commit)
+        expect(accepted?).to be(true)
+
+        git('-C', origin, 'tag', '--force', *options, 'v9.8.7', @other)
+        expect(run_step(step, 'GITHUB_SHA' => @commit)).to match([false, {}, /::error::Tag v9\.8\.7 is on commit #{@other}/])
+      end
+    end
+
+    it 'stops the release when it cannot be read' do
+      FileUtils.rm_rf(origin)
+      expect(accepted?).to be(false)
+    end
+
+    it 'is checked before anything is published' do
+      expect(steps.index(step)).to be < steps.index { |candidate| candidate['id'] == 'unpublished' }
+    end
+  end
+
+  # A run that failed after `gem push` builds the C-extension gem again, and skips it when RubyGems
+  # serves the same bytes.
+  it 'builds the same gem from the same commit, whenever and wherever it is built' do
+    root = File.expand_path('../..', __dir__)
+    gemspec = File.join(root, 'ruby2html.gemspec')
+    checksums = Array.new(2) do |number|
+      checkout = path("checkout-#{number}")
+      Gem::Specification.load(gemspec).files.push('ruby2html.gemspec').each do |file|
+        FileUtils.mkdir_p(File.dirname(File.join(checkout, file)))
+        FileUtils.cp(File.join(root, file), File.join(checkout, file))
+        File.utime(Time.at(0), Time.at(number * 1_000_000), File.join(checkout, file))
+      end
+      env = { 'SOURCE_DATE_EPOCH' => nil, 'RUBYOPT' => nil }
+      out, status = Open3.capture2e(env, Gem.ruby, '-S', 'gem', 'build', 'ruby2html.gemspec', '--output', 'built.gem', chdir: checkout)
+      raise out unless status.success?
+
+      Digest::SHA256.file(File.join(checkout, 'built.gem')).hexdigest
+    end
+
+    expect(checksums.uniq.size).to eq(1)
   end
 
   describe 'the gems still to publish' do
@@ -94,29 +166,67 @@ RSpec.describe 'the release workflow' do
     end
   end
 
-  # GitHub's answer to `gh release view --json isDraft`: true, false, or nil for no release.
-  def github_release(draft:)
-    stub_program('gh', "[ \"$2\" = view ] || exit 0\n#{draft.nil? ? 'exit 1' : "echo #{draft}"}")
+  # A `gh` that keeps the releases of the tag in a file. As the real one, `create` refuses only when
+  # one is public: next to a draft it makes a second release.
+  def github_has(*releases)
+    File.write(path('github.json'), JSON.generate(releases))
+    stub_program('gh', <<~BASH)
+      exec #{RbConfig.ruby} --disable-gems '#{path('gh.rb')}' "$@"
+    BASH
+    File.write(path('gh.rb'), <<~RUBY)
+      require 'json'
+      action, _tag, *rest = ARGV.drop(1)
+      gems = rest.grep(/\\.gem\\z/)
+      releases = JSON.parse(File.read('#{path('github.json')}'))
+      release = releases.first
+      case action
+      when 'create'
+        abort 'a release with the same tag name already exists' if releases.any? { |other| !other['draft'] }
+        releases << { 'draft' => rest.include?('--draft'), 'gems' => gems }
+      else
+        abort 'release not found' unless release
+        puts release['draft'] if action == 'view'
+        abort 'asset under the same name already exists' if (release['gems'] & gems).any? && !rest.include?('--clobber')
+        release['gems'] |= gems
+        release['draft'] = false if rest.include?('--draft=false')
+      end
+      File.write('#{path('github.json')}', JSON.generate(releases))
+    RUBY
   end
+
+  def github_releases = JSON.parse(File.read(path('github.json')))
+  def github_release(draft:, gems: []) = { 'draft' => draft, 'gems' => gems }
 
   describe 'the GitHub release' do
     let(:step) { steps.last }
+    let(:complete) { github_release(draft: false, gems: [java_gem, ruby_gem]) }
 
     before do
       FileUtils.mkdir_p(path('bin'))
       File.write(path('bin/changelog-notes'), "#!/bin/sh\necho notes\n", perm: 0o755)
-      File.write(path(ruby_gem), '')
+      [java_gem, ruby_gem].each { |gem| File.write(path(gem), '') }
     end
 
-    def created? = calls.any? { |call| call.start_with?('gh release create v9.8.7') }
+    def releases_after(*releases)
+      github_has(*releases)
+      ok, _outputs, log = run_step(step, 'GITHUB_SHA' => 'abc')
+      raise log unless ok
 
-    it 'is created when it is missing or was left a draft, and only then' do
-      { nil => true, true => true, false => false }.each do |draft, expected|
-        FileUtils.rm_f(path('calls'))
-        github_release(draft: draft)
-        expect(run_step(step, 'GITHUB_SHA' => 'abc').first).to be(true)
-        expect(created?).to be(expected), "draft: #{draft.inspect}"
-      end
+      github_releases.map { |release| release.merge('gems' => release['gems'].sort) }
+    end
+
+    it 'is public and has both gems after the first run' do
+      expect(releases_after).to eq([complete])
+    end
+
+    it 'is finished when an earlier run left it a draft, with or without a gem' do
+      expect(releases_after(github_release(draft: true))).to eq([complete])
+      expect(releases_after(github_release(draft: true, gems: [java_gem]))).to eq([complete])
+    end
+
+    it 'is left alone once it is public' do
+      expect(releases_after(complete)).to eq([complete])
+      expect(calls.grep(/\Agh release (?!view)/)).to be_empty
     end
   end
 
@@ -124,7 +234,7 @@ RSpec.describe 'the release workflow' do
     let(:step) { jobs.fetch('version').fetch('steps').find { |candidate| candidate['id'] == 'v' } }
 
     def due(tagged:, draft:)
-      github_release(draft: draft)
+      github_has(*(draft.nil? ? [] : [github_release(draft: draft)]))
       stub_program('ruby', 'printf 9.8.7')
       stub_program('git', "exit #{tagged ? 0 : 1}")
       ok, outputs, log = run_step(step)
@@ -139,5 +249,14 @@ RSpec.describe 'the release workflow' do
       expect(due(tagged: true, draft: true)).to eq('true')
       expect(due(tagged: false, draft: nil)).to eq('true')
     end
+  end
+
+  it 'releases nothing from another branch than main' do
+    step = jobs.fetch('version').fetch('steps').first
+    expect(run_step(step, 'GITHUB_REF' => 'refs/heads/main').first).to be(true)
+    ok, _, log = run_step(step, 'GITHUB_REF' => 'refs/heads/feat/x')
+    expect(ok).to be(false)
+    expect(log).to include('Releases are made from main')
+    expect(jobs.except('version').values).to all(satisfy { |job| Array(job['needs']).intersect?(%w[version]) })
   end
 end

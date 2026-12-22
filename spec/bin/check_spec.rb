@@ -189,4 +189,18 @@ RSpec.describe 'bin/check' do
       expect { Process.kill(0, Integer(File.read(sleeper))) }.to raise_error(Errno::ESRCH)
     end
   end
+
+  it 'stops a step that was just launched when the signal comes before the script has noted its pid' do
+    path = File.join(project, 'bin/check')
+    source = File.read(path)
+    noted = "  pid_of[$name]=$!\n"
+    expect(source.scan(noted).size).to eq(1)
+    File.write(path, source.sub(noted) { "  [ $name != rubocop ] || { while [ ! -s sleeper ]; do sleep 0.02; done; kill -INT $$; }\n#{noted}" })
+    hook('case "$call" in rubocop*) sleep 60 & echo $! > sleeper; wait ;; esac')
+
+    _out, status = check
+
+    expect(status.exitstatus).to eq(130)
+    expect { Process.kill(0, Integer(File.read(File.join(project, 'sleeper')))) }.to raise_error(Errno::ESRCH)
+  end
 end

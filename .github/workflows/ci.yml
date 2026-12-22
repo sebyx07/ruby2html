@@ -45,9 +45,9 @@ env:
 #
 #   docs only (`*.md`, `docs/`)   `workflows` and `check`; everything else is skipped
 #   pull request                  the oldest and the newest Ruby and Rails lines, the newest JRuby
-#                                 and TruffleRuby; the native jobs only when the change can reach
-#                                 the C extension
-#   push to main, manual run      every line of every matrix, and always the native jobs
+#                                 and TruffleRuby; the other platforms (`native`, `musl`) only when
+#                                 the change can reach the C extension
+#   push to main, manual run      every line of every matrix, and always the other platforms
 #
 # "CI OK" accepts a skipped job only when the plan says to skip exactly that job.
 jobs:
@@ -60,7 +60,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       code: ${{ steps.plan.outputs.code }} # false: docs only
-      ext: ${{ steps.plan.outputs.ext }} # false: nothing the native jobs test
+      ext: ${{ steps.plan.outputs.ext }} # false: nothing `native` and `musl` test
       rubies: ${{ steps.plan.outputs.rubies }} # ["3.1", "jruby", ...]
       rails: ${{ steps.plan.outputs.rails }} # [{"ruby": "jruby", "rails": "7.2"}, ...]
     steps:
@@ -86,8 +86,9 @@ jobs:
             paths=$(git diff --name-only --no-renames "$base" HEAD) || paths=''
           fi
 
-          # Paths that cannot change what the native jobs see: the C extension, its build, and the
-          # renderer specs they run it with. A path this list does not know counts as native.
+          # `native` and `musl` run the gem specs without Rails on another CPU, OS and libc. These
+          # paths cannot matter there: the Rails integration is plain Ruby, and the rest is not in
+          # those specs. A path this list does not know counts as native.
           not_native='\.md$|^(\.claude|\.devcontainer|\.dz|\.vscode|app|bench|config|db|docs|ext/java|public|site)/'
           not_native+='|^\.github/(ISSUE_TEMPLATE/|dependabot\.yml$|workflows/(benchmark|canary|pages|release)\.yml$)'
           not_native+='|^lib/gem/ruby2html/(rails_components/|(railtie|rails_helper|component|component_helper)\.rb$)'
@@ -293,10 +294,12 @@ jobs:
             bundle exec rake spec:standalone
             ruby bin/gem-smoke'
 
+  # This job and the next run the Rails specs too: the template compiler and the output bridge call
+  # the extension in ways the renderer specs do not. So they run for every code change.
   strict-ext:
     name: C ext / ${{ matrix.cc }} -Werror + GC stress
     needs: plan
-    if: needs.plan.outputs.ext == 'true'
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -322,7 +325,7 @@ jobs:
   sanitizers:
     name: C ext / ASAN + UBSAN
     needs: plan
-    if: needs.plan.outputs.ext == 'true'
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -346,7 +349,7 @@ jobs:
     if: always()
     # Every job must pass; nothing is allowed to fail. A job counts as passed without running only
     # when the plan says to skip exactly that job: all but `plan`, `workflows` and `check` on a
-    # docs-only change, the native ones when nothing they test changed. Ruby, JRuby, TruffleRuby
+    # docs-only change, `native` and `musl` when nothing they test changed. Ruby, JRuby, TruffleRuby
     # and Rails head run monthly in canary.yml, where the developerz.ai `improve` checkup picks up
     # what they find.
     needs: [plan, workflows, check, audit, gem-specs, rails, native, musl, strict-ext, sanitizers]
@@ -365,7 +368,7 @@ jobs:
                | select((
                    .value.result == "skipped" and (
                      ($plan.code == "false" and (.key | IN("plan", "workflows", "check") | not)) or
-                     ($plan.ext == "false" and (.key | IN("native", "musl", "strict-ext", "sanitizers"))))
+                     ($plan.ext == "false" and (.key | IN("native", "musl"))))
                  ) | not)
                | "\(.key) (\(.value.result))"]
             | join(", ")' <<<"$NEEDS")

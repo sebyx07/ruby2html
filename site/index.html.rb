@@ -80,7 +80,7 @@ html lang: 'en' do
             h2 'Ruby', id: 'ruby-heading'
             span '', id: 'convert-facts', class: 'facts'
             button 'Copy Ruby', type: 'button', id: 'convert-copy'
-            button 'Open in Write', type: 'button', id: 'convert-open'
+            button 'Open in Write', type: 'button', id: 'convert-open', disabled: true
           end
           pre '', id: 'convert-output', tabindex: 0, role: 'region', aria: { label: 'Ruby output' }
         end
