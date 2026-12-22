@@ -22,10 +22,6 @@ module Ruby2html
   #   parse): the source becomes a block instance_exec'd on a Render that
   #   copies the view's instance variables, as in 1.x.
   class TemplateHandler
-    # Render#render runs its root block; compiled templates have already
-    # written their output, so they pass this shared no-op.
-    NOOP = proc { }
-
     # Every generated prologue ends on the template's first line so that
     # backtrace line numbers point at the right line of the .html.rb file.
     # Locals are prefixed because the template code shares their scope.
@@ -36,11 +32,14 @@ module Ruby2html
     # object stay correct. No thread/fiber-global state is involved.
     # The bridge makes Rails' captures and fragment caching see the tags (OutputBridge).
     SAVE_PREVIOUS = '__r2h_prev = @__r2h; begin; '
-    COMPILED_PROLOGUE = "#{SAVE_PREVIOUS}__r2h_renderer = Ruby2html::Render.new(nil, &Ruby2html::TemplateHandler::NOOP); "
+    COMPILED_PROLOGUE = "#{SAVE_PREVIOUS}__r2h_renderer = Ruby2html::Render.allocate; "
     HELPERS_PROLOGUE = '__r2h_helpers = Ruby2html::RailsComponents::TemplateHelpers.new(__r2h_renderer, self); '
+    PUSH_TEMPLATE_RENDERER = '@__r2h = __r2h_renderer; ' \
+                             '__r2h_bridge = Ruby2html::RailsComponents::OutputBridge.open_template(self, __r2h_renderer, %d)'
     PUSH_RENDERER = '@__r2h = __r2h_renderer; ' \
                     '__r2h_bridge = Ruby2html::RailsComponents::OutputBridge.open(self, __r2h_renderer)'
     RENDER = 'Ruby2html::RailsComponents::OutputBridge.result(__r2h_bridge, __r2h_renderer)'
+    TEMPLATE_RESULT = 'Ruby2html::RailsComponents::OutputBridge.template_result(__r2h_bridge, __r2h_renderer)'
     CLOSURE_PROLOGUE = "#{SAVE_PREVIOUS}__r2h_renderer = Ruby2html::Render.new(self) do; "
     EPILOGUE = "\nensure\n@__r2h = __r2h_prev\n__r2h_bridge&.close\nend"
 
@@ -93,27 +92,28 @@ module Ruby2html
         def compiled_code(template, compiled)
           helpers = compiled.uses_helpers ? HELPERS_PROLOGUE : ''
           # The semicolon ends a last line that Ruby would read on from: `render 'form', post:`.
-          "#{COMPILED_PROLOGUE}#{helpers}#{PUSH_RENDERER}; #{compiled.source}\n" \
-            ";#{result(template)}#{EPILOGUE}"
+          capacity = (compiled.source.bytesize * 2).clamp(240, 4096) # most partials are far smaller than a page
+          "#{COMPILED_PROLOGUE}#{helpers}#{format(PUSH_TEMPLATE_RENDERER, capacity)}; #{compiled.source}\n" \
+            ";#{result(template, TEMPLATE_RESULT)}#{EPILOGUE}"
         end
 
         def closure_code(template, source)
-          "#{CLOSURE_PROLOGUE}#{source}\nend\n#{PUSH_RENDERER}\n#{result(template)}#{EPILOGUE}"
+          "#{CLOSURE_PROLOGUE}#{source}\nend\n#{PUSH_RENDERER}\n#{result(template, RENDER)}#{EPILOGUE}"
         end
 
         # What the template's method returns. +output_buffer+ is a parameter of it.
-        def result(template)
-          "Ruby2html::TemplateHandler.deliver(#{render_expression(template)}, output_buffer)"
+        def result(template, render)
+          "Ruby2html::TemplateHandler.deliver(#{render_expression(template, render)}, output_buffer)"
         end
 
         # Mirrors the ERB handler: wrap HTML templates in BEGIN/END comments
         # when config.action_view.annotate_rendered_view_with_filenames is on.
-        def render_expression(template)
-          return RENDER unless annotate?(template)
+        def render_expression(template, render)
+          return render unless annotate?(template)
 
           path = template.short_identifier
           "ActiveSupport::SafeBuffer.new(#{"<!-- BEGIN #{path} -->".inspect})" \
-            ".safe_concat(#{RENDER})" \
+            ".safe_concat(#{render})" \
             ".safe_concat(#{"<!-- END #{path} -->".inspect})"
         end
 
@@ -186,7 +186,11 @@ end
 # Register lazily so requiring the gem doesn't force ActionView to load.
 ActiveSupport.on_load(:action_view) do
   ActionView::Template.register_template_handler :rb, Ruby2html::TemplateHandler
+  Ruby2html::RailsComponents::OutputBridge.view_class = ActionView::Base # not +self+: a hook can run for more classes
   Ruby2html::RailsComponents::OutputBridge.install
 end
 
-ActiveSupport.on_load(:view_component) { Ruby2html::RailsComponents::OutputBridge.install_view_component(self) }
+ActiveSupport.on_load(:view_component) do
+  Ruby2html::RailsComponents::OutputBridge.component_class = ViewComponent::Base
+  Ruby2html::RailsComponents::OutputBridge.install_view_component(self)
+end

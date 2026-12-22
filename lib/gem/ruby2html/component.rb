@@ -36,7 +36,9 @@ module Ruby2html
   class Component
     include Ruby2html::IMPLEMENTATION
 
-    INITIAL_CAPACITY = 1024
+    INITIAL_CAPACITY = 1000 # with Ruby's and malloc's own bytes still in glibc's fast size classes
+    # One huge page must not make every later render of the class allocate as much.
+    MAX_CAPACITY = 32 * 1024
 
     # What #capture returns without ActiveSupport::SafeBuffer: markup that
     # #plain and the tags don't escape again. Frozen, and a copy or an unfrozen
@@ -102,17 +104,17 @@ module Ruby2html
     # options is deprecated there); a component takes its data through
     # #initialize, so options are accepted and ignored.
     def render_in(view_context = nil, **_options, &block)
-      buffer = String.new(capacity: self.class.__r2h_capacity, encoding: Encoding::UTF_8)
-      if view_context
-        bridge = RailsComponents::OutputBridge.claim(view_context) do |view|
-          RailsComponents::OutputBridge.open(view_context = view, self, buffer)
-        end
+      component_class = self.class
+      buffer = String.new(capacity: capacity = component_class.__r2h_capacity, encoding: Encoding::UTF_8)
+      if view_context && (bridge = RailsComponents::OutputBridge.claim_and_open(view_context, self, buffer))
+        view_context = bridge.view unless view_context.equal?(bridge.view) || RailsComponents::OutputBridge.component?(view_context)
       end
       content = block && (view_context ? __r2h_captured_content(view_context, block) : __r2h_block_content(block))
-      render_into(bridge ? bridge.output : buffer, view_context && RailsComponents::OutputBridge.helpers(view_context), content)
+      render_into(bridge ? bridge.output : buffer, bridge ? bridge.view : view_context && RailsComponents::OutputBridge.helpers(view_context), content)
       html = defined?(ActiveSupport::SafeBuffer) ? ActiveSupport::SafeBuffer.new(buffer) : buffer
-      html = bridge.result(html) if bridge
-      self.class.__r2h_capacity = html.bytesize if html.bytesize > self.class.__r2h_capacity
+      html = bridge.nested_result || html if bridge
+      size = html.bytesize
+      component_class.__r2h_capacity = size.clamp(capacity, MAX_CAPACITY) if size > capacity && capacity < MAX_CAPACITY
       html
     ensure
       bridge&.close

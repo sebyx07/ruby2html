@@ -1,6 +1,6 @@
 # Unreleased
 
-Fixes fragment caching and Rails helpers with blocks in `.html.rb` templates, renders those templates 3x to 4x faster, and adds SVG, custom elements, a converter from ERB, a linter, Rails generators and editor support. Most apps upgrade without a change; check the two bold items under "Changed" first.
+Fixes fragment caching and Rails helpers with blocks in `.html.rb` templates, renders pages with many tags 3x to 4x faster, and adds SVG, custom elements, a converter from ERB, a linter, Rails generators and editor support. Most apps upgrade without a change; check the two bold items under "Changed" first.
 
 ## Added
 
@@ -30,13 +30,15 @@ Tools:
 
 ## Changed
 
-- `.html.rb` templates render 3x to 4x faster than in 2.1.1, with the C extension and on the pure-Ruby renderer: literal markup is generated once, when the template compiles, and tags with attributes no longer allocate a Hash. Output is unchanged.
-- The C extension also renders pages outside templates (`Render.new { }`, components) 1.4x to 1.5x faster: buffer writes are inlined and escaping is a single pass. Short strings and strings with many escapes gain most.
+- `.html.rb` templates with many tags render 3x to 4x faster than in 2.1.1, with the C extension and on the pure-Ruby renderer: literal markup is generated once, when the template compiles, and tags with attributes no longer allocate a Hash. Output is unchanged. With YJIT, partials and collections of a few tags are 15% to 25% faster too.
+- What got slower: making Rails' captures and caching see the tags costs a little per render. A `Ruby2html::Component` of one or two tags rendered from ERB takes 0.3 to 0.4 µs longer with YJIT (12% to 23%); without YJIT small partials, components and ViewComponents take 1 to 4 µs longer, a ViewComponent with a block up to 8 µs. Compiling a template takes 2 to 3 times as long, about 1 ms for a page of 50 lines.
+- The C extension also renders pages outside templates (`Render.new { }`, large components) 1.3x to 1.5x faster: buffer writes are inlined and escaping is a single pass. Short strings and strings with many escapes gain most.
 - The JRuby escaper is up to about 3x faster on longer strings.
 - **The new tag names win over helpers of the same name.** A `.html.rb` template that calls a helper `menu`, `search`, `slot`, `svg`, `math`, `hgroup`, `selectedcontent`, `doctype`, `html_comment` or `custom_element` by its bare name now gets the tag: write `self.menu`. In a ViewComponent `html { }` block, write `component = self` before the block and `component.menu` inside it. Locals, and methods that a `Ruby2html::Component` defines, still win.
 - **`class:` and `style:` given a Hash** produce class names and declarations instead of `class-active="..."` and `style-color="..."` attributes. `data:`, `aria:` and other Hashes expand as before.
 - A Hash inside an Array gives its truthy keys as tokens, in every attribute: `'data-controller': ['menu', { search: @searchable }]`. It was written as `{search: true}`.
-- `require 'ruby2html'` is about 2.5 times faster with the C extension.
+- `require 'ruby2html'` is 2 to 2.5 times faster with the C extension.
+- One huge page rendered by a component class no longer makes every later render of that class allocate as much.
 - A `Ruby2html::Component` with a `render?` method that returns false renders nothing. The method was ignored before.
 - `HtmlBeautifierMiddleware` leaves the contents of `<script>` and `<style>` exactly as they are.
 - The C extension is now tested on Windows and Alpine Linux too, and the Rails integration on TruffleRuby and on JRuby with Rails 8.0 and 8.1.

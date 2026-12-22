@@ -6,6 +6,16 @@ require_relative '../output_capture'
 module Ruby2html
   module RailsComponents
     module OutputBridge
+      # Included in ActionView::OutputBuffer.
+      module Redirect
+        # Writes to another String from now on; returns the one before.
+        def __r2h_redirect(output)
+          previous = @raw_buffer
+          @raw_buffer = output
+          previous
+        end
+      end
+
       # The output buffer of a view that has ruby2html code around: of an ERB
       # template or ViewComponent rendered in it, and (TagBuffer) of that code.
       #
@@ -21,10 +31,10 @@ module Ruby2html
 
         # +output+:: what the template itself writes to
         # +around+:: the Buffer of the code it is rendered in, or nil
-        def initialize(output, around, writer = around.writer) # rubocop:disable Lint/MissingSuper -- it would allocate a String to replace
+        def initialize(output, around) # rubocop:disable Lint/MissingSuper -- it would allocate a String to replace
           @raw_buffer = output
-          @writer = writer
-          @forms = around&.forms
+          @writer = around.writer
+          @forms = around.forms
           @fiber = Fiber.current
         end
 
@@ -73,52 +83,60 @@ module Ruby2html
         # The String the code has to write to: the one of the ruby2html code
         # around, or +output+ when there is none.
         attr_reader :output
+        attr_reader :view
 
-        def initialize(view, context, writer, output)
-          @view = view
-          @displaced = view.output_buffer
-          if (around = OutputBridge.around(@displaced))
+        # Sets every instance variable itself, always the same ones in the same order.
+        # Through Buffer#initialize, which also runs for a Buffer, the interpreter would
+        # miss its inline cache on each of them: this runs for every template.
+        #
+        # +capacity+ is only given for a compiled template, whose +writer+ has no
+        # String yet: the size of the one it gets when there is no code around.
+        def initialize(view, context, writer, output, capacity = nil) # rubocop:disable Lint/MissingSuper -- see above
+          displaced = view.output_buffer
+          around = displaced if Buffer === displaced && !displaced.elsewhere?
+          if around
             output = around.writer.current_output
-            @mark = output.bytesize
+          else
+            output ||= String.new(capacity:, encoding: Encoding::UTF_8)
           end
-          super(output, around, writer)
-          @output = @tag_output = output
+          @view = view
+          @displaced = displaced
+          @mark = around ? output.bytesize : nil
+          @raw_buffer = @output = @tag_output = output
+          @writer = writer
+          @forms = around ? around.forms : nil
+          @fiber = Fiber.current
           @code = true
-          @writer_output = writer.current_output
-          writer.current_output = output
+          if capacity
+            @writer_output = +'' # a block kept from a template that is done writes to nowhere
+            writer.__r2h_write_to(output, @mark || 0)
+          else
+            @writer_output = writer.current_output
+            writer.current_output = output
+          end
           view.output_buffer = self
           # ViewComponent 4 keeps a reference to the buffer its view had; what it writes there belongs here too.
-          @displaced_output = redirect(@displaced, output)
-          displace_own_buffer(context) unless context.equal?(view)
+          # A StreamingBuffer or nil has no String to replace.
+          @displaced_output = displaced.__r2h_redirect(output) if ActionView::OutputBuffer === displaced
+          @component = nil
+          displace_own_buffer(context) if !context.equal?(view) && context.class.__r2h_own_buffer?
         end
 
-        # What the code wrote. +html+ is all there is in the writer's own String.
-        def result(html)
-          @mark ? ActiveSupport::SafeBuffer.new(OutputCapture.take(@output, @mark)) : html
+        # What the code wrote to the String around; nil when it wrote to its own.
+        def nested_result
+          ActiveSupport::SafeBuffer.new(OutputCapture.take(@output, @mark)) if @mark
         end
 
         def close
-          OutputCapture.take(@output, @mark) if @mark # left there by an exception
+          OutputCapture.take(@output, @mark) if @mark && @output.bytesize > @mark # left there by an exception
           @writer.current_output = @writer_output
-          redirect(@displaced, @displaced_output)
+          @displaced.__r2h_redirect(@displaced_output) if ActionView::OutputBuffer === @displaced
           @component.output_buffer = @component_buffer if @component
           @view.output_buffer = @displaced # last: now another thread may take the view
         end
 
         private
-          # Points +buffer+ at another String, returning the one it had. Not a StreamingBuffer or nil.
-          def redirect(buffer, output)
-            return unless ActionView::OutputBuffer === buffer
-
-            previous = buffer.raw_buffer
-            buffer.instance_variable_set(:@raw_buffer, output)
-            previous
-          end
-
-          # ViewComponent 3 has a buffer of its own.
           def displace_own_buffer(component)
-            return unless component.respond_to?(:output_buffer=)
-
             @component = component
             @component_buffer = component.output_buffer
             component.output_buffer = self

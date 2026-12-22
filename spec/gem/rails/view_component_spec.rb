@@ -50,6 +50,25 @@ RSpec.describe 'ViewComponent integration' do
     expect(view.render(OuterComponent.new)).to eq('<div><h1>Third component</h1><div>Item value: Hello, World!</div></div>')
   end
 
+  # ViewComponent 3 gives every component a buffer of its own, 4 none.
+  { 'ActionView::Context' => -> { include ActionView::Context }, 'an accessor' => -> { attr_accessor :output_buffer } }.each do |name, setup|
+    it "keeps tags in a helper's block for a component that brings its own output buffer (#{name})" do
+      stub_const('OwnBufferComponent', Class.new(ViewComponent::Base) do
+        class_exec(&setup)
+        include Ruby2html::ComponentHelper
+        def call = html { div { plain content_tag(:i) { b 'x' }; plain content } }
+      end)
+      expect(view.render(inline: '<%= render(OwnBufferComponent.new) { "c" } %>|<%= content_tag(:u) do %>e<% end %>')).to eq('<div><i><b>x</b></i>c</div>|<u>e</u>')
+    end
+  end
+
+  it 'gives a Ruby2html::Component the view as its helpers in a view that threads share, too' do
+    stub_const('LeafComponent', Class.new(Ruby2html::Component) { def view_template = b(helpers.app_helper) })
+    stub_const('OuterComponent', Class.new(ViewComponent::Base) { def call = LeafComponent.new.render_in(self) })
+    shared = Class.new(ApplicationController) { helper { def app_helper = 'app' } }.helpers
+    expect(OuterComponent.new.render_in(shared)).to eq('<b>app</b>')
+  end
+
   # A ViewComponent has Rails' helpers, but not those of the app.
   it 'gives a Ruby2html::Component inside one the view as its helpers, with or without a block' do
     view.define_singleton_method(:app_helper) { 'app' }

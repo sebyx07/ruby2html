@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require 'rails_helper'
+require 'open3'
 require_relative 'support/template_rendering'
 
 # Any Rails helper that takes a block works with ruby2html tags in it: tags and
@@ -559,6 +560,25 @@ RSpec.describe 'Rails helpers around ruby2html tags' do
       Ruby2html::RailsComponents::OutputBridge.install
       expect(base.new._run(:m, nil, {}, nil, other: 2)).to eq(2)
       expect(base.instance_method(:_run).owner).to eq(base)
+    end
+
+    it 'knows every view and ViewComponent after a load hook also ran for another class' do
+      script = <<~'RUBY'
+        require 'action_controller'
+        require 'action_view'
+        require 'rails'
+        require 'view_component'
+        require 'ruby2html'
+        [[:action_view, ActionView::Base], [:view_component, ViewComponent::Base]].each { |hook, base| ActiveSupport.run_load_hooks(hook, Class.new(base)) }
+        class Box < ViewComponent::Base
+          include Ruby2html::ComponentHelper
+          def call = html { div { plain content_tag(:i) { b 'x' }; plain content } }
+        end
+        view = Class.new(ActionController::Base).new.tap { |c| c.request = ActionDispatch::TestRequest.create }.view_context
+        print view.render(inline: "p { plain content_tag(:u) { s 1 } }\nrender(Box.new) { em 2 }", type: :rb)
+      RUBY
+      out, err, = Open3.capture3(RbConfig.ruby, '-W0', '-I', File.expand_path('../../../lib/gem', __dir__), '-e', script)
+      expect(out).to eq('<p><u><s>1</s></u></p><div><i><b>x</b></i><em>2</em></div>'), err
     end
 
     it 'keeps captures in two interleaved fibers apart' do

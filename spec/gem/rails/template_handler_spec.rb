@@ -123,6 +123,34 @@ RSpec.describe Ruby2html::TemplateHandler do
     end
   end
 
+  # `@__r2h` in a template, `__ruby2html_renderer__` in a component.
+  describe 'the renderer of a template that is running' do
+    let(:part) { "div { b 'part'; own = @__r2h.render; pre own.class.name; code own }" }
+    let(:expected) { '<div><b>part</b><pre>ActiveSupport::SafeBuffer</pre><code><div><b>part</b></code></div>' }
+
+    it 'renders what that template wrote so far, not the page around it' do
+      expect(render_source(part)).to eq(expected)
+      templates = { 'spec/show.html.rb' => "h1 'page'\nrender 'spec/part'\nrender 'spec/erb'\nhr", 'spec/_part.html.rb' => part, 'spec/_erb.html.erb' => "erb<%= render 'spec/part' %>" }
+      expect(render_template(templates)).to eq("<h1>page</h1>#{expected}erb#{expected}<hr />")
+    end
+
+    it 'renders the same when it was kept, not what the page wrote since' do
+      part = "b 'é'\n@kept = @__r2h"
+      rest = "; i 'later'; own = @kept.render; pre own }; pre @kept.render"
+      page = '<b>é</b><i>later</i><pre><b>é</b></pre>'
+      expect(render_template({ 'spec/show.html.rb' => "div { render 'spec/part'#{rest}", 'spec/_part.html.rb' => part })).to eq("<div>#{page}</div><pre><b>é</b></pre>")
+      # Cut off the end of the page before it is asked.
+      captured = "text = capture { p 'long'; render 'spec/part' }\npre @kept.render\nplain text"
+      expect(render_template({ 'spec/show.html.rb' => captured, 'spec/_part.html.rb' => part })).to eq('<pre><b>é</b></pre><p>long</p><b>é</b>')
+    end
+
+    it 'keeps the page when the code left it writing elsewhere' do
+      source = "b 1\n@__r2h.current_output = +'scratch'\ni 2"
+      expect(render_source(source)).to eq('<b>1</b>')
+      expect(render_template({ 'spec/show.html.rb' => "p 0\nrender 'spec/part'\np 3", 'spec/_part.html.rb' => source })).to eq('<p>0</p><b>1</b><p>3</p>')
+    end
+  end
+
   context 'with annotate_rendered_view_with_filenames' do
     around do |example|
       previous = ActionView::Base.annotate_rendered_view_with_filenames

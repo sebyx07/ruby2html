@@ -110,8 +110,22 @@ module Ruby2html
         return RailsComponents::TemplateHelpers.new(self, @context).render(*args, **options, &block)
       end
 
+      return __r2h_written if @__r2h_start # a compiled template: no root block, its code is running
+
       instance_exec(&@root)
       defined?(ActiveSupport::SafeBuffer) ? ActiveSupport::SafeBuffer.new(@output) : @output
+    end
+
+    # For the renderer of a compiled template, which is allocated without a String:
+    # it writes to +output+, where the ruby2html code around has written +start+ bytes.
+    def __r2h_write_to(output, start)
+      @output = @current_output = output
+      @__r2h_start = start
+    end
+
+    # What the compiled template wrote so far.
+    def __r2h_written
+      ActiveSupport::SafeBuffer.new(@__r2h_start.zero? ? @output : @output.byteslice(@__r2h_start..))
     end
 
     private

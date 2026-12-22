@@ -88,9 +88,24 @@ module Ruby2html
 
       # Included in ViewComponent::Base (3.x is an ActionView::Base as well).
       module ViewComponentView
+        def __r2h_own_view
+          self
+        end
+
         # The ActionView::Base it renders in, nil when it isn't rendering.
         def __r2h_view
           __vc_original_view_context
+        end
+      end
+
+      # Extends ViewComponent::Base.
+      module ViewComponentClass
+        # Whether the components have an output buffer of their own: all do in version 3,
+        # only those that bring one in 4. Remembered per class, because Ruby searches
+        # every ancestor for a method that isn't there.
+        def __r2h_own_buffer?
+          @__r2h_own_buffer = method_defined?(:output_buffer=) if @__r2h_own_buffer.nil?
+          @__r2h_own_buffer
         end
       end
 
@@ -122,7 +137,13 @@ module Ruby2html
         end
       end
 
+      # Classes, not the modules above: `Module === object` walks the ancestors, with
+      # all of the app's helpers among them. Set by the load hooks in railtie.rb.
+      @view_class = @component_class = Class.new
+
       class << self
+        attr_writer :view_class, :component_class
+
         # Makes the view of +context+ and +writer+ (a Render or a Component) write to
         # one String: +output+, or the one of the ruby2html code around. Returns the
         # TagBuffer, which has the result and which the caller must #close; nil when
@@ -133,10 +154,35 @@ module Ruby2html
           TagBuffer.new(view, context, writer, output)
         end
 
+        # The same for the +renderer+ of a compiled template, which needs a String of
+        # its own (of +capacity+ bytes) only without ruby2html code around.
+        def open_template(context, renderer, capacity)
+          view = view_of(context)
+          return TagBuffer.new(view, context, renderer, nil, capacity) if view && !view.__r2h_shared?
+
+          renderer.__r2h_write_to(String.new(capacity:, encoding: Encoding::UTF_8), 0)
+          nil
+        end
+
+        # Opens the bridge in +context+, or in a copy of it (see View#__r2h_own_view),
+        # before another thread takes the same view.
+        def claim_and_open(context, writer, output)
+          CLAIM.synchronize { open(own_view(context), writer, output) }
+        end
+
         # The HTML of +renderer+, for which +bridge+ (or nil) was opened.
         def result(bridge, renderer)
           html = renderer.render
-          bridge ? bridge.result(html) : html
+          bridge&.nested_result || html
+        end
+
+        # The same for a compiled template, which has run: its tags are written.
+        def template_result(bridge, renderer)
+          html = bridge&.nested_result
+          return renderer.__r2h_written unless html
+
+          renderer.__r2h_write_to(html, 0) # for who kept it: not what the page writes there next
+          html
         end
 
         # Yields the context to render in, +context+ or a copy of it, for the block to
@@ -147,7 +193,7 @@ module Ruby2html
 
         # The context to render in instead of +context+: see View#__r2h_own_view.
         def own_view(context)
-          View === context && !(ViewComponentView === context) ? context.__r2h_own_view : context
+          @view_class === context ? context.__r2h_own_view : context
         end
 
         # Yields the context for a ViewComponent to render in: +context+, or a copy
@@ -170,7 +216,11 @@ module Ruby2html
 
         # The ActionView::Base behind +context+ (a view, or a ViewComponent being rendered).
         def view_of(context)
-          context.__r2h_view if View === context || ViewComponentView === context
+          context.__r2h_view if @view_class === context || @component_class === context
+        end
+
+        def component?(context)
+          @component_class === context
         end
 
         # What a Ruby2html::Component rendered in +context+ has as its helpers: in a
@@ -223,12 +273,14 @@ module Ruby2html
           require_relative 'output_bridge/buffers'
           base = ActionView::Base
           base.include(View)
+          ActionView::OutputBuffer.include(Redirect)
           known = NestedTemplates.instance_method(:_run).parameters == base.instance_method(:_run).parameters
           base.prepend(NestedTemplates) if known
         end
 
         def install_view_component(base)
           base.include(ViewComponentView)
+          base.extend(ViewComponentClass)
           base.include(ViewComponentCapture) unless base.instance_method(:capture).owner == base
           # Not its arity: JRuby's UnboundMethod says 1 with options, too.
           options = base.instance_method(:render_in).parameters.any? { |type, _name| type == :keyrest }

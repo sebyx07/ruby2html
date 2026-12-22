@@ -55,6 +55,6 @@ not copied. Breaking changes and major releases are the owner's (`escalate` in t
 - Is the gem feature-complete and in maintenance, or are new DSL features wanted? The unreleased
   version adds SVG, custom elements, conditional classes, a converter and a linter.
 - Is rendering faster than Erubi a goal? Compiled `.html.rb` templates are ahead of
-  it since; on a standalone `Render` block Erubi leads.
+  it since; on a standalone `Render` block the two are about level.
 - When do the Ruby and Rails floors move, and does the 1.x template path for Rubies without Prism
   stay until then?

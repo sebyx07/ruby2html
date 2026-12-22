@@ -73,15 +73,15 @@ A call that can't be proved identical (splats, block arguments, computed names, 
 The generated method body (source starts on the first line):
 
 ```ruby
-__r2h_prev = @__r2h; begin; __r2h_renderer = Ruby2html::Render.new(nil, &NOOP); [__r2h_helpers = TemplateHelpers.new(__r2h_renderer, self); ]@__r2h = __r2h_renderer; __r2h_bridge = OutputBridge.open(self, __r2h_renderer); <rewritten source>
-;TemplateHandler.deliver(OutputBridge.result(__r2h_bridge, __r2h_renderer), output_buffer)     # or BEGIN/END filename comments when annotate_rendered_view_with_filenames
+__r2h_prev = @__r2h; begin; __r2h_renderer = Ruby2html::Render.allocate; [__r2h_helpers = TemplateHelpers.new(__r2h_renderer, self); ]@__r2h = __r2h_renderer; __r2h_bridge = OutputBridge.open_template(self, __r2h_renderer, capacity); <rewritten source>
+;TemplateHandler.deliver(OutputBridge.template_result(__r2h_bridge, __r2h_renderer), output_buffer)     # or BEGIN/END filename comments when annotate_rendered_view_with_filenames
 ensure
 @__r2h = __r2h_prev
 __r2h_bridge&.close
 end
 ```
 
-So the template runs with `self` = the view or component: ivars, locals, private helpers are native, nothing is copied. The `__r2h_helpers` receiver is a `TemplateHelpers` (created only when the template uses one of its methods): it routes `link_to`, `button_to`, `image_tag` and `form_with` through `RailsComponents`, and writes `render` output into the buffer (a `Ruby2html::Component` straight into it, anything else through the view's `render`). `Ruby2html.register_output_helper` adds helpers to it.
+So the template runs with `self` = the view or component: ivars, locals, private helpers are native, nothing is copied. The renderer gets a String of its own (`capacity` comes from the size of the source) only when no ruby2html code is around; otherwise it writes to the end of theirs. The `__r2h_helpers` receiver is a `TemplateHelpers` (created only when the template uses one of its methods): it routes `link_to`, `button_to`, `image_tag` and `form_with` through `RailsComponents`, and writes `render` output into the buffer (a `Ruby2html::Component` straight into it, anything else through the view's `render`). `Ruby2html.register_output_helper` adds helpers to it.
 
 **Closure** (no Prism, or parse failure so Ruby reports the syntax error): the source becomes the block of `Ruby2html::Render.new(self) do ... end` (1.x semantics: `instance_exec` on the renderer, ivars copied, `method_missing` to the view).
 
