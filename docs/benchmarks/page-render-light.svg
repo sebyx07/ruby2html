@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="198" viewBox="0 0 760 198" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-label="Standalone page render (100-item page)">
 <text x="0" y="16" font-size="14" font-weight="600" fill="#191919">Standalone page render (100-item page)</text>
-<text x="0" y="36" font-size="12" fill="#666666">renders per second, higher is better · bench/render_bench.rb</text>
+<text x="0" y="36" font-size="12" fill="#666666">pages per second, higher is better · bench/render_bench.rb</text>
 <rect x="260" y="51" width="10" height="10" rx="2" fill="#257de0"/><text x="276" y="60" font-size="12" fill="#666666">ruby2html</text>
 <rect x="360" y="51" width="10" height="10" rx="2" fill="#8f8f8f"/><text x="376" y="60" font-size="12" fill="#666666">other engines</text>
 <text x="250" y="90" font-size="12" text-anchor="end" fill="#191919">Erubi (compiled ERB)</text>
