@@ -97,8 +97,8 @@ review:
         double-escaped or under-escaped. Template rewrites must insert text only (no newlines).
 
 release:
-  # No release manager and no agent-published channels: release.yml owns the whole lane (gem
-  # first via RubyGems trusted publishing, then the tag and the GitHub release from CHANGELOG).
+  # No release manager and no agent-published channels: release.yml owns the whole lane (gems
+  # first via RubyGems trusted publishing, then the tag and the GitHub release from docs/changelog/).
   manager: none
   channels: []
 

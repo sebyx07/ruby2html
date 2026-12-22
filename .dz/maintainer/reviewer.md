@@ -13,9 +13,10 @@ renderer has three sides: the C extension `Ruby2html::Native` (`ext/ruby2html/*.
 pure-Ruby twin `Ruby2html::PureRuby` (`lib/gem/ruby2html/render/pure_ruby.rb`, JRuby, TruffleRuby,
 a failed build, `RUBY2HTML_DISABLE_EXT=1`), and the JRuby Java escaper
 (`ext/java/Ruby2htmlJrubyService.java`, the escape rule only). Rails integration lives in
-`lib/gem/ruby2html/railtie.rb` and `lib/gem/ruby2html/rails_components/**`. Specs: RSpec under
-`spec/gem/` (both implementations in one process via `RenderSpecHelper.describe_each`),
-`spec/gem/rails/`, `spec/features/`.
+`lib/gem/ruby2html/railtie.rb` and `lib/gem/ruby2html/rails_components/**`. The tools are the
+`ruby2html` command (`converter*`, `linter*`, `cli.rb`), the Rails generators and, not packaged, the
+playground in `site/`. Specs: RSpec under `spec/gem/` (both implementations in one process via
+`RenderSpecHelper.describe_each`), `spec/gem/rails/`, `spec/features/`.
 
 ## What to reject
 
@@ -61,11 +62,11 @@ a failed build, `RUBY2HTML_DISABLE_EXT=1`), and the JRuby Java escaper
   `lib/gem/ruby2html.rb` eager-loads only `version` and `render`.
 
 **Public API and packaging**
-- A breaking change to the public API (`Render.new(ctx, &blk)`, `#render`, `#plain`,
-  `#component`, tag methods, `Ruby2html.escape_html`, `Ruby2html.native?`,
-  `Ruby2html::Component`, `RailsHelper#html`, `ComponentHelper#html`, the `.rb` handler,
-  `HtmlBeautifierMiddleware`) without an "Upgrading" section in the changelog and a major bump; it
+- A breaking change to the public API (the list is in `lib/CLAUDE.md`), that is something removed,
+  renamed or no longer accepted, without an "Upgrading" section in the changelog and a major bump; it
   escalates to the owner rather than merging.
+- An intentional output change that the notes do not list. By the owner's rule in `docs/release.md`
+  it makes a minor release, not a major one; it belongs under "Upgrading from X.Y".
 - A runtime dependency added to `ruby2html.gemspec`.
 - A committed build artifact: `lib/ruby2html/*.so`, `*.jar`, `*.class`, `tmp/`, `pkg/`, `*.gem`,
   `log/`.
@@ -81,7 +82,7 @@ a failed build, `RUBY2HTML_DISABLE_EXT=1`), and the JRuby Java escaper
 
 - The one required check is CI's aggregate `CI OK` job (`.github/workflows/ci.yml`): RuboCop,
   bundle-audit (root lockfile plus the matrix gemfiles through `bin/audit-advisories`), the full
-  suite and Brakeman, the generated CRuby matrix, native builds on Linux and macOS arm64,
+  suite and Brakeman, the generated CRuby matrix, native builds on Linux arm64, macOS, Windows and Alpine,
   `-Werror` with gcc and clang, ASAN/UBSAN, the pure-Ruby fallback, JRuby and TruffleRuby,
   Rails integration and `bin/gem-smoke`. Every job is required; none may `continue-on-error`.
 - Locally `bin/check` runs the subset that needs no special setup. A change that does not pass
@@ -101,5 +102,11 @@ a failed build, `RUBY2HTML_DISABLE_EXT=1`), and the JRuby Java escaper
   `.github/dependabot.yml`): on purpose.
 - The accepted floor-line advisories (Rails 7.2.x, Active Support 7.2.x on Ruby 3.1) listed by
   id in `bin/audit-advisories`.
-- The monthly `canary.yml` (Ruby head, Rails edge) being red: it is not gating; the `improve`
-  checkup fixes it.
+- The monthly `canary.yml` (CRuby, JRuby and TruffleRuby head, Rails edge) being red: it is not
+  gating; the `improve` checkup fixes it.
+- `convert` refusing unusual markup with a message, and leaving the originals in place: on purpose.
+  Wrong output without a message is a finding.
+- `user-controlled-url` of `lint` missing what its comments name as not followed (`retry`, `throw`):
+  the rule is a hint. A false alarm on ordinary code is a finding.
+- Click to source leaving a page alone when it cannot tell where the body ends: on purpose. A page
+  it damages is a finding.

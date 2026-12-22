@@ -35,7 +35,8 @@ benchmarks and docs ship nothing on their own.
 | a **breaking** change in `docs/changelog/unreleased.md` | no release PR: a major is the owner's. If no open issue says a major is pending, file one, for the owner, with no release steps |
 | otherwise | judge it above; when a release is needed, one PR, **release: `<next>`** |
 
-`<next>`: `## Added` in `docs/changelog/unreleased.md` → minor; anything else → patch.
+`<next>`, by the rule in `docs/release.md`: `docs/changelog/unreleased.md` has an `## Added` section, or a performance or intentional output change under `## Changed` → minor; only fixes → patch.
+A minor that can change what a page shows starts its notes with `## Upgrading from X.Y` (`docs/changelog/2.2.0.md` is the example).
 
 ## The release PR, when a release is needed
 
