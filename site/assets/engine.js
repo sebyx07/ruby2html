@@ -91,12 +91,12 @@ export class Engine {
 
   async #download() {
     const { runtime, wasm, worker, bundle } = this.#config;
-    const text = async (url, options) => new Response(await this.#get(url, options)).text();
+    const text = async (url) => new Response(await this.#get(url)).text();
     try {
-      const [runtimeText, script, bundleText, module] = await Promise.all([
-        text(runtime.url, { integrity: runtime.integrity }), text(worker), text(bundle), this.#compile(wasm),
+      const [runtimeBytes, script, bundleText, module] = await Promise.all([
+        this.#get(runtime.url).then((body) => verified(body, runtime)), text(worker), text(bundle), this.#compile(wasm),
       ]);
-      return { runtime: runtimeText, script, bundle: bundleText, module };
+      return { runtime: new TextDecoder().decode(runtimeBytes), script, bundle: bundleText, module };
     } catch (error) {
       throw new DownloadError(error.message);
     }
@@ -104,7 +104,7 @@ export class Engine {
 
   // The body of `url` as a stream. A connection can stall for good without an
   // error; then the request, or the reading of its body, fails here.
-  async #get(url, { integrity, onBytes = () => {} } = {}) {
+  async #get(url, onBytes = () => {}) {
     const stalled = new AbortController();
     const reason = new Error(`nothing arrived for ${this.#stallLimit / 1000} seconds`);
     let timer;
@@ -114,7 +114,7 @@ export class Engine {
     };
     expectMore();
     try {
-      const response = await fetch(url, { credentials: 'omit', integrity, signal: stalled.signal });
+      const response = await fetch(url, { credentials: 'omit', signal: stalled.signal });
       if (!response.ok) throw new Error(`${url} answered ${response.status}`);
       return response.body.pipeThrough(new TransformStream({
         transform(chunk, controller) {
@@ -130,26 +130,30 @@ export class Engine {
     }
   }
 
-  // fetch's own `integrity` option hides the body until all of it has arrived,
-  // which leaves nothing to show for 8 MB. So the digest is checked here, before
-  // the module is used, and it compiles while it downloads.
-  async #compile({ url, bytes, integrity }) {
+  // Compiles while it downloads; the digest is checked before the module is used.
+  async #compile(file) {
     let received = 0;
-    const body = await this.#get(url, {
-      onBytes: (count) => {
-        received += count;
-        this.#onProgress(Math.min(received / bytes, 1));
-      },
+    const body = await this.#get(file.url, (count) => {
+      received += count;
+      this.#onProgress(Math.min(received / file.bytes, 1));
     });
     const [toCompile, toCheck] = body.tee();
     const headers = { 'Content-Type': 'application/wasm' };
     const module = WebAssembly.compileStreaming(new Response(toCompile, { headers }));
     module.catch(() => {}); // a failed download is reported by the next line, which knows why
-    const data = await new Response(toCheck).arrayBuffer();
-    const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', data));
-    if (`sha384-${btoa(String.fromCharCode(...digest))}` !== integrity) throw new Error(`${url} has another checksum`);
+    await verified(toCheck, file);
     return module;
   }
+}
+
+// The bytes of a pinned file. Not with fetch's own `integrity` option: it hides
+// the body until all of it has arrived, so there would be no progress to show,
+// and no telling a slow connection from a stalled one.
+async function verified(body, { url, integrity }) {
+  const bytes = await new Response(body).arrayBuffer();
+  const digest = new Uint8Array(await crypto.subtle.digest('SHA-384', bytes));
+  if (`sha384-${btoa(String.fromCharCode(...digest))}` !== integrity) throw new Error(`${url} has another checksum`);
+  return bytes;
 }
 
 function answer(worker, message, limit) {

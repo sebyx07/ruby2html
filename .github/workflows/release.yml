@@ -19,7 +19,9 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: release
+  # By branch: a waiting run is dropped when a newer one joins its group, and a run
+  # for another branch, which is refused below, must not drop a release of main.
+  group: release-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:

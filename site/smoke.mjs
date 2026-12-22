@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { setTimeout } from 'node:timers/promises';
 import { Worker } from 'node:worker_threads';
 
 const site = resolve(process.argv[2] ?? 'tmp/site');
@@ -63,13 +64,28 @@ assert.equal((await ask('convert', '<p>hi</p>')).code, "p 'hi'\n");
 await assert.rejects(ask('render', 'loop { }', 1_000), TimeoutError);
 assert.equal((await ask('render', "h1 'back'")).html, '<h1>back</h1>');
 
-// A server that never answers, and one that stops in the middle, end in an error to retry after.
-const stalling = createServer((request, response) => { if (request.url === '/half') response.write('\0asm'); });
-await new Promise((listening) => { stalling.listen(0, '127.0.0.1', listening); });
+// A server that never answers, and one that stops in the middle, end in an error to retry after. One that is
+// slow does not, however long it takes, and a file with another checksum is refused.
+const runtime = Buffer.from(await (await fetch(config.runtime.url)).arrayBuffer());
+const server = createServer(async ({ url }, response) => {
+  if (url === '/half') response.write('\0asm');
+  if (url !== '/slow') return;
+  for (let at = 0; at < runtime.length; at += runtime.length / 30) {
+    response.write(runtime.subarray(at, at + runtime.length / 30));
+    await setTimeout(100);
+  }
+  response.end();
+});
+await new Promise((listening) => { server.listen(0, '127.0.0.1', listening); });
+const startWith = (changes, stallLimit) => new Engine({ ...config, ...changes }, { createWorker, onProgress: () => {}, stallLimit }).start();
+const at = (path) => `http://127.0.0.1:${server.address().port}${path}`;
+const refused = (reason) => (error) => error instanceof DownloadError && reason.test(error.message);
 for (const path of ['/none', '/half']) {
-  const wasm = { ...config.wasm, url: `http://127.0.0.1:${stalling.address().port}${path}` };
-  const stalled = new Engine({ ...config, wasm }, { createWorker, onProgress: () => {}, stallLimit: 300 });
-  await assert.rejects(stalled.start(), (error) => error instanceof DownloadError && /nothing arrived/.test(error.message), path);
+  await assert.rejects(startWith({ wasm: { ...config.wasm, url: at(path) } }, 300), refused(/nothing arrived/), path);
 }
-console.log('every example, a finding, a syntax error, JavaScript refused, a conversion after hostile code, an endless loop, a stalled download: ok');
+assert.deepEqual(await startWith({ runtime: { ...config.runtime, url: at('/slow') } }, 2_000), { version });
+for (const file of ['runtime', 'wasm']) {
+  await assert.rejects(startWith({ [file]: { ...config[file], integrity: 'sha384-other' } }), refused(/another checksum/), file);
+}
+console.log('every example, a finding, a syntax error, JavaScript refused, a conversion after hostile code, an endless loop, stalled, slow and wrong downloads: ok');
 process.exit();

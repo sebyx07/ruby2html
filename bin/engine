@@ -90,8 +90,9 @@ trap 'docker rm --force "$container" >/dev/null' EXIT
 
 git ls-files -z --cached --others --exclude-standard |
   while IFS= read -r -d '' file; do
-    # A deleted file stays in the index until the deletion is staged.
-    if [ -e "$file" ] || [ -L "$file" ]; then printf '%s\0' "$file"; fi
+    # Only files: a deleted one is still in the index, and a directory in the place of a tracked
+    # file would go in with everything git ignores in it.
+    if [ -f "$file" ] || [ -L "$file" ]; then printf '%s\0' "$file"; fi
   done |
   tar --null -T - -cf - |
   docker cp - "$container:/work" >/dev/null

@@ -39,15 +39,22 @@ RSpec.describe 'bin/stop' do
     out
   end
 
-  it 'stops the server of this checkout' do
-    server = start('puma 8.1.3 (tcp://localhost:3000) [app]', project)
+  it 'stops the server of this checkout, also while it boots' do
+    ['puma 8.1.3 (tcp://localhost:3000) [app]', 'ruby bin/rails server', '/opt/ruby/bin/ruby bin/rails s -p 4000'].each do |title|
+      server = start(title, project)
 
-    expect(stop).to include('stopped')
-    expect(server.value.termsig).to eq(Signal.list['TERM'])
+      expect(stop).to include('stopped')
+      expect(server.value.termsig).to eq(Signal.list['TERM'])
+    end
   end
 
   it 'leaves the process alone that has the pid of a server long gone' do
-    [['puma 8.1.3 (tcp://localhost:3000) [app]', elsewhere], ['an editor', project]].each do |title, dir|
+    [
+      ['puma 8.1.3 (tcp://localhost:3000) [app]', elsewhere],
+      ['ruby bin/rails console', project],
+      ['ruby bin/rails runner server.rb', project],
+      ['vim config/puma.rb', project]
+    ].each do |title, dir|
       other = start(title, dir)
 
       expect(stop).to include('no server is running')

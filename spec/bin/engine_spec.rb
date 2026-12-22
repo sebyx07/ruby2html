@@ -81,6 +81,15 @@ RSpec.describe 'bin/engine' do
     expect(calls['create'] & %w[-v --volume]).to be_empty
   end
 
+  it 'hands over no ignored file of a directory that took the place of a tracked file' do
+    write('lib/deleted.rb/ignored.so')
+    write('lib/deleted.rb/kept.rb')
+    _status, calls = engine('jruby')
+
+    expect(calls['cp']).to include('lib/deleted.rb/kept.rb')
+    expect(calls['cp'].grep(/ignored/)).to be_empty
+  end
+
   it 'removes the container when the files cannot be copied into it' do
     status, calls = engine('jruby', R2H_DOCKER_CP: '1')
 
