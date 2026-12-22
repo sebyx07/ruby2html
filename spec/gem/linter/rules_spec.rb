@@ -587,6 +587,7 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
       # An ensure runs after an exception too.
       "url = '/'\nbegin; url = params[:u]; raise 'x'; ensure; a 'x', href: »url; end",
       "begin; return unless allowed?(url); ensure; a 'x', href: »url; end",
+      "begin; foo; ensure; url = '/alt' if @alt; end\na 'x', href: »url",
       # Only the match says something about the value, not that there was none.
       "case URI(url).host when 'example.test' then p 'x' else a 'x', href: »url end",
       "if URI(url).host == request.host then p 'x' else a 'x', href: »url end",
@@ -633,6 +634,7 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
       "case URI(url).host when 'evil.test' then p 'x' else a 'x', href: url end",
       "begin; url = '/'; foo; ensure; bar; end\na 'x', href: url",
       "begin; foo; ensure; url = '/'; end\na 'x', href: url",
+      "begin; url = '/'; ensure; url = '/alt' if @alt; end\na 'x', href: url",
       "return if allowed?(url) == false\na 'x', href: url",
       "case url when /javascript/ then p 'no' else a 'x', href: url end"
     ].map { |source| "url = params[:url]\n#{source}" })
