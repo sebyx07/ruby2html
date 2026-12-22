@@ -580,7 +580,18 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
       "begin; raise Bad unless allowed?(url); rescue Bad; a 'x', href: »url; end",
       "url = '/'\nbegin; url = params[:u]; raise 'x'; rescue; a 'x', href: »url; end",
       "begin; url = '/'; foo; rescue A; p 'a'; rescue B; a 'x', href: »url; end",
-      "begin; raise Bad unless allowed?(url); rescue Bad; p 'x'; end\na 'x', href: »url"
+      "begin; raise Bad unless allowed?(url); rescue Bad; p 'x'; end\na 'x', href: »url",
+      "url = '/'\nbegin; url = params[:u]; Integer('x'); url = '/'; rescue ArgumentError; a 'x', href: »url; end",
+      "url = '/'\nbegin; begin; url = params[:u]; raise 'x'; ensure; p 'a'; end; rescue; a 'x', href: »url; end",
+      "url = '/'\n(url = params[:u]; raise 'x') rescue a('x', href: »url)",
+      # An ensure runs after an exception too.
+      "url = '/'\nbegin; url = params[:u]; raise 'x'; ensure; a 'x', href: »url; end",
+      "begin; return unless allowed?(url); ensure; a 'x', href: »url; end",
+      # Only the match says something about the value, not that there was none.
+      "case URI(url).host when 'example.test' then p 'x' else a 'x', href: »url end",
+      "if URI(url).host == request.host then p 'x' else a 'x', href: »url end",
+      "a 'x', href: »url unless HOSTS.include?(URI(url).host)",
+      "a 'x', href: »url if URI(url).host != request.host"
     ].map { |source| "url = params[:url]\n#{source}" }
     accepts(*[
       "a 'x', href: url if allowed?(url)",
@@ -617,6 +628,11 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
       "url = '/' if url.start_with?('//')\na 'x', href: url",
       "a 'x', href: url unless BLOCKED.include?(url)",
       "a 'x', href: url unless URI(url).host",
+      "a 'x', href: url if URI(url).host.nil?",
+      "a 'x', href: url unless URI(url).host != request.host",
+      "case URI(url).host when 'evil.test' then p 'x' else a 'x', href: url end",
+      "begin; url = '/'; foo; ensure; bar; end\na 'x', href: url",
+      "begin; foo; ensure; url = '/'; end\na 'x', href: url",
       "return if allowed?(url) == false\na 'x', href: url",
       "case url when /javascript/ then p 'no' else a 'x', href: url end"
     ].map { |source| "url = params[:url]\n#{source}" })

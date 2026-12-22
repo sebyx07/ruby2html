@@ -17,7 +17,7 @@ module Ruby2html
         @root = root
         @read = read
         @name = read.name
-        @raised = []
+        @written = []
       end
 
       # The nodes that are assigned.
@@ -38,6 +38,7 @@ module Ruby2html
             after = follow(node.value, held)
             return after unless node.name == @name
 
+            @written << node.value
             node.is_a?(Prism::LocalVariableOrWriteNode) ? after | [node.value] : [node.value]
           when Prism::IfNode, Prism::UnlessNode then follow_if(node, held)
           when Prism::CaseNode, Prism::CaseMatchNode then follow_case(node, held)
@@ -46,6 +47,9 @@ module Ruby2html
             goes_on = node.is_a?(Prism::AndNode)
             unvouched(node.left, !goes_on, held) | follow(node.right, unvouched(node.left, goes_on, held))
           when Prism::BeginNode then follow_begin(node, held)
+          when Prism::RescueModifierNode
+            first = @written.size
+            follow(node.expression, held) | follow(node.rescue_expression, raised(held, first))
           when Prism::BlockNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode
             held | follow_children(node, held) # may not run
           when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode then held # variables of their own
@@ -54,10 +58,7 @@ module Ruby2html
             [] # nothing comes after it
           when Prism::CallNode
             after = follow_children(node, held)
-            return after unless node.name == :raise && node.receiver.nil?
-
-            @raised |= after
-            []
+            node.name == :raise && node.receiver.nil? ? [] : after
           else follow_children(node, held)
           end
         end
@@ -70,20 +71,37 @@ module Ruby2html
           nodes.compact.inject(held) { |values, node| follow(node, values) }
         end
 
-        # A rescue may start with what was held before the body, after it, or at a
-        # `raise` in it. `retry` and `throw` are not followed.
+        # `retry` and `throw` are not followed.
         def follow_begin(node, held)
-          outer = @raised
-          @raised = []
-          after = follow_all([node.statements, node.else_clause], held)
-          raised = held | after | @raised
-          @raised = outer
-          arms = [node.rescue_clause].compact
-          until arms.empty?
-            arms, own = arms.first.compact_child_nodes.partition { |child| child.is_a?(Prism::RescueNode) }
-            after |= follow_all(own, raised)
+          first = @written.size
+          after = follow_all([node.statements], held)
+          raised = raised(held, first)
+          after = follow_all([node.else_clause], after)
+          after |= rescues(node).flat_map { |nodes| follow_all(nodes, raised) }
+          return after unless node.ensure_clause
+
+          last = @written.size
+          left = follow(node.ensure_clause, raised(held, first)) # it runs in any case
+          @written.size == last ? after : left
+        end
+
+        # What may be held where an exception ends the code since the +first+
+        # assignment. Any call can raise one: it is what was held before that code or
+        # is assigned in it, checked or not.
+        def raised(held, first)
+          held | @written.drop(first)
+        end
+
+        # The nodes of each rescue.
+        def rescues(node)
+          clause = node.rescue_clause
+          arms = []
+          while clause
+            following, own = clause.compact_child_nodes.partition { |child| child.is_a?(Prism::RescueNode) }
+            arms << own
+            clause = following.first
           end
-          follow_all([node.ensure_clause], after)
+          arms
         end
 
         def follow_if(node, held)

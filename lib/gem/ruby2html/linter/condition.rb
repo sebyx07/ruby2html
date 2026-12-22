@@ -45,9 +45,10 @@ module Ruby2html
           end
         end
 
-        # `case url when '/a'`
+        # `case url when '/a'`, `case URI(url).host when 'example.com'`
         def outcomes_of_comparison
-          value?(@subject) ? [true, UNCLEAR.match?(@node.location.slice)] : unclear(@subject)
+          asked = value?(@subject) || asked?(@subject)
+          [asked, asked && UNCLEAR.match?(@node.location.slice)]
         end
 
         def combine(node)
@@ -56,8 +57,8 @@ module Ruby2html
 
         def outcomes_of_call(call)
           return outcomes(call.receiver).reverse if call.name == :!
-          # `URI(url).host.nil?` isn't about the value, but about what a check made of it.
-          return unclear(call) if !question?(call) || UNCLEAR.match?(call.location.slice)
+          # `URI(url).host == 'example.com'` compares what a check made of the value.
+          return unclear(call) if !(question?(call) || (predicate?(call) && asked?(call))) || UNCLEAR.match?(call.location.slice)
 
           NEGATIVE.include?(call.name) ? [false, true] : [true, false]
         end
@@ -75,7 +76,11 @@ module Ruby2html
         def question?(call)
           return true if call.arguments && given?(call.arguments)
 
-          value?(call.receiver) && (COMPARISONS.include?(call.name) || call.name.end_with?('?'))
+          value?(call.receiver) && predicate?(call)
+        end
+
+        def predicate?(call)
+          COMPARISONS.include?(call.name) || call.name.end_with?('?')
         end
 
         # The value itself is among these arguments, also as `url: url`.
