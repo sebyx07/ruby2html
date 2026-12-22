@@ -1,153 +1,280 @@
 /*
  * HTML escaping of & < > " ' (safe for text and for quoted attribute values).
  *
- * Strategy: find the first escapable byte with a vector scan. Clean strings
- * (the common case) are then a single memcpy. Dirty strings get their exact
- * escaped size computed once, and are written in one pass that bulk-copies
- * the clean runs between escapable bytes.
+ * Strategy: one pass over 16-byte chunks. A chunk is copied to the output as
+ * it is and classified with a vector compare; the escapable bytes in it, if
+ * any, are then replaced by walking the bits of the compare mask. Fewer than
+ * 16 bytes (most text on a page, and the tail of the rest) are loaded into a
+ * zero-padded chunk, so they need no byte loop either. Chunks are always
+ * written whole, which is why callers reserve R2H_ESCAPE_ROOM extra bytes.
  */
+#include <stdint.h>
 #include "buffer.h"
 
-static const char *const ESCAPES[256] = {
-    ['&'] = "&amp;", ['<'] = "&lt;", ['>'] = "&gt;", ['"'] = "&quot;", ['\''] = "&#39;",
+/* What a byte becomes. Eight bytes, so one fixed-size copy writes any of them. */
+typedef struct {
+    char text[7];
+    unsigned char size; /* 0 = not escapable */
+} r2h_entity;
+
+static const r2h_entity ENTITIES[256] = {
+    ['&'] = { "&amp;", 5 },  ['<'] = { "&lt;", 4 },   ['>'] = { "&gt;", 4 },
+    ['"'] = { "&quot;", 6 }, ['\''] = { "&#39;", 5 },
 };
 
-/* Bytes added by escaping each character (0 = not escapable). */
-static const unsigned char EXTRA[256] = {
-    ['&'] = 4, ['<'] = 3, ['>'] = 3, ['"'] = 5, ['\''] = 4,
-};
+#define R2H_CHUNK 16
+/* A chunk grows by 5 bytes per byte at most, and its last write may overhang by a chunk. */
+#define R2H_ESCAPE_ROOM (R2H_CHUNK * 5 + R2H_CHUNK)
+/* escape_html escapes strings up to this length on the C stack. */
+#define R2H_ON_STACK 256
 
 static int utf8_index, usascii_index, binary_index;
 
+static inline char *write_entity(char *out, unsigned char c)
+{
+    const r2h_entity *const entity = &ENTITIES[c];
+
+    memcpy(out, entity, sizeof(*entity));
+    return out + entity->size;
+}
+
 /*
- * 16-byte vector scan. The escapable bytes pair up so three compares cover
- * all five:  0x26 '&' | 1 == 0x27 '\''   0x3C '<' | 2 == 0x3E '>'   0x22 '"'.
- * The pairs also share their EXTRA value (4, 3, 5), which lets the counting
- * pass sum a per-byte weight vector instead of looking each byte up.
+ * Makes room for n bytes at out, the end of what is written to buf, and
+ * returns that end, which has moved. Allocating can run the GC, whose
+ * compaction may move the bytes of any String, a guarded one included:
+ * callers must take the source's RSTRING_PTR again.
  */
-#if defined(__SSE2__) && !defined(R2H_NO_SIMD)
+static char *grow(VALUE buf, char *out, const char **limit, long n)
+{
+    r2h_buf_commit(buf, out);
+    out = r2h_buf_reserve(buf, n);
+    *limit = r2h_buf_limit(buf);
+    return out;
+}
+
+/*
+ * The vector part: SSE2 is part of every x86_64 and NEON of every arm64
+ * target. Anything else takes the byte loop at the end.
+ *
+ * The escapable bytes pair up so three compares cover all five:
+ * 0x26 '&' | 1 == 0x27 '\''   0x3C '<' | 2 == 0x3E '>'   0x22 '"'.
+ */
+#if !defined(R2H_NO_SIMD) && defined(__SSE2__) && defined(__x86_64__)
 #include <emmintrin.h>
 #define R2H_SIMD 1
 
 typedef __m128i r2h_vec;
+typedef unsigned r2h_mask; /* bit i: byte i is escapable */
+#define R2H_FIRST(mask) __builtin_ctz(mask)
 
-static inline void classify(const char *p, r2h_vec *amp, r2h_vec *ang, r2h_vec *quot)
+static inline r2h_vec load_vec(const char *p)
 {
-    const __m128i v = _mm_loadu_si128((const __m128i *)p);
-    *amp = _mm_cmpeq_epi8(_mm_or_si128(v, _mm_set1_epi8(1)), _mm_set1_epi8(0x27));
-    *ang = _mm_cmpeq_epi8(_mm_or_si128(v, _mm_set1_epi8(2)), _mm_set1_epi8(0x3E));
-    *quot = _mm_cmpeq_epi8(v, _mm_set1_epi8(0x22));
+    return _mm_loadu_si128((const __m128i *)p);
 }
 
-/* Offset of the first escapable byte in the chunk, or 16. */
-static inline int chunk_first(const char *p)
+/* The low byte of `low` is byte 0. */
+static inline r2h_vec vec_from(uint64_t low, uint64_t high)
 {
-    r2h_vec amp, ang, quot;
-    classify(p, &amp, &ang, &quot);
-    const int mask = _mm_movemask_epi8(_mm_or_si128(_mm_or_si128(amp, ang), quot));
-    return mask ? __builtin_ctz((unsigned)mask) : 16;
+    return _mm_set_epi64x((long long)high, (long long)low);
 }
 
-static inline long chunk_extra(const char *p)
+static inline void store_vec(char *out, r2h_vec v)
 {
-    r2h_vec amp, ang, quot;
-    classify(p, &amp, &ang, &quot);
-    const __m128i weights = _mm_or_si128(
-        _mm_or_si128(_mm_and_si128(amp, _mm_set1_epi8(4)), _mm_and_si128(ang, _mm_set1_epi8(3))),
-        _mm_and_si128(quot, _mm_set1_epi8(5)));
-    const __m128i sums = _mm_sad_epu8(weights, _mm_setzero_si128());
-    return _mm_cvtsi128_si32(sums) + _mm_cvtsi128_si32(_mm_srli_si128(sums, 8));
+    _mm_storeu_si128((__m128i *)out, v);
 }
 
-#elif defined(__aarch64__) && defined(__ARM_NEON) && !defined(R2H_NO_SIMD)
+/* v without its first n bytes (1 to 16), zeros moving in at the end. */
+static inline r2h_vec drop_bytes(r2h_vec v, long n)
+{
+    /* SSE2 shifts the halves separately; a count over 63, such as a negative one, gives 0. */
+    const __m128i high = _mm_srli_si128(v, 8);
+    const __m128i within = _mm_srl_epi64(v, _mm_cvtsi64_si128(8 * n));
+    const __m128i across = _mm_or_si128(_mm_sll_epi64(high, _mm_cvtsi64_si128(64 - 8 * n)),
+                                        _mm_srl_epi64(high, _mm_cvtsi64_si128(8 * n - 64)));
+    return _mm_or_si128(within, across);
+}
+
+static inline r2h_mask escapable(r2h_vec v)
+{
+    const __m128i amp = _mm_cmpeq_epi8(_mm_or_si128(v, _mm_set1_epi8(1)), _mm_set1_epi8(0x27));
+    const __m128i ang = _mm_cmpeq_epi8(_mm_or_si128(v, _mm_set1_epi8(2)), _mm_set1_epi8(0x3E));
+    const __m128i quot = _mm_cmpeq_epi8(v, _mm_set1_epi8(0x22));
+    return (unsigned)_mm_movemask_epi8(_mm_or_si128(_mm_or_si128(amp, ang), quot));
+}
+
+#elif !defined(R2H_NO_SIMD) && defined(__ARM_NEON) && defined(__aarch64__) && defined(__AARCH64EL__)
 #include <arm_neon.h>
 #define R2H_SIMD 1
 
 typedef uint8x16_t r2h_vec;
+typedef uint64_t r2h_mask; /* bit 4i + 3: byte i is escapable */
+#define R2H_FIRST(mask) (__builtin_ctzll(mask) >> 2)
 
-static inline void classify(const char *p, r2h_vec *amp, r2h_vec *ang, r2h_vec *quot)
+static inline r2h_vec load_vec(const char *p)
 {
-    const uint8x16_t v = vld1q_u8((const uint8_t *)p);
-    *amp = vceqq_u8(vorrq_u8(v, vdupq_n_u8(1)), vdupq_n_u8(0x27));
-    *ang = vceqq_u8(vorrq_u8(v, vdupq_n_u8(2)), vdupq_n_u8(0x3E));
-    *quot = vceqq_u8(v, vdupq_n_u8(0x22));
+    return vld1q_u8((const uint8_t *)p);
 }
 
-static inline int chunk_first(const char *p)
+static inline r2h_vec vec_from(uint64_t low, uint64_t high)
 {
-    r2h_vec amp, ang, quot;
-    classify(p, &amp, &ang, &quot);
+    return vcombine_u8(vcreate_u8(low), vcreate_u8(high));
+}
+
+static inline void store_vec(char *out, r2h_vec v)
+{
+    vst1q_u8((uint8_t *)out, v);
+}
+
+static inline r2h_vec drop_bytes(r2h_vec v, long n)
+{
+    static const uint8_t positions[16] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15 };
+    /* A table lookup gives 0 for an index over 15. */
+    return vqtbl1q_u8(v, vaddq_u8(vld1q_u8(positions), vdupq_n_u8((uint8_t)n)));
+}
+
+static inline r2h_mask escapable(r2h_vec v)
+{
+    const uint8x16_t amp = vceqq_u8(vorrq_u8(v, vdupq_n_u8(1)), vdupq_n_u8(0x27));
+    const uint8x16_t ang = vceqq_u8(vorrq_u8(v, vdupq_n_u8(2)), vdupq_n_u8(0x3E));
+    const uint8x16_t quot = vceqq_u8(v, vdupq_n_u8(0x22));
     const uint8x16_t any = vorrq_u8(vorrq_u8(amp, ang), quot);
-    /* NEON has no movemask: narrow each byte to a nibble, giving 4 bits per lane. */
-    const uint64_t bits = vget_lane_u64(vreinterpret_u64_u8(vshrn_n_u16(vreinterpretq_u16_u8(any), 4)), 0);
-    return bits ? __builtin_ctzll(bits) >> 2 : 16;
-}
-
-static inline long chunk_extra(const char *p)
-{
-    r2h_vec amp, ang, quot;
-    classify(p, &amp, &ang, &quot);
-    const uint8x16_t weights = vorrq_u8(
-        vorrq_u8(vandq_u8(amp, vdupq_n_u8(4)), vandq_u8(ang, vdupq_n_u8(3))),
-        vandq_u8(quot, vdupq_n_u8(5)));
-    return vaddvq_u8(weights); /* at most 16 * 5 = 80, no overflow */
+    /* NEON has no movemask: narrow each byte to a nibble and keep one bit of it. */
+    const uint8x8_t nibbles = vshrn_n_u16(vreinterpretq_u16_u8(any), 4);
+    return vget_lane_u64(vreinterpret_u64_u8(nibbles), 0) & 0x8888888888888888ULL;
 }
 #endif
 
-/* Offset of the first escapable byte, or len. */
-static inline long find_escapable(const char *p, long len)
-{
-    long i = 0;
 #ifdef R2H_SIMD
-    for (; i + 16 <= len; i += 16) {
-        const int at = chunk_first(p + i);
-        if (at < 16) return i + at;
-    }
-#endif
-    for (; i < len; i++) {
-        if (EXTRA[(unsigned char)p[i]]) return i;
-    }
-    return len;
-}
-
-/* Total bytes escaping adds to p[0, len). */
-static inline long escaped_extra(const char *p, long len)
+/* p[0, n) for 0 < n < 16, zero-padded. Two overlapping loads: never reads outside those n bytes. */
+static inline r2h_vec load_short(const char *p, long n)
 {
-    long i = 0, extra = 0;
-#ifdef R2H_SIMD
-    for (; i + 16 <= len; i += 16) extra += chunk_extra(p + i);
-#endif
-    for (; i < len; i++) extra += EXTRA[(unsigned char)p[i]];
-    return extra;
+    if (n >= 8) {
+        uint64_t head, tail;
+        memcpy(&head, p, 8);
+        memcpy(&tail, p + n - 8, 8);
+        /* tail >> (64 - s) for a shift s of 0 to 56 bits; shifting by 64 is undefined. */
+        return vec_from(head, tail >> 1 >> (63 - 8 * (n - 8)));
+    }
+    if (n >= 4) {
+        uint32_t head, tail;
+        memcpy(&head, p, 4);
+        memcpy(&tail, p + n - 4, 4);
+        return vec_from((uint64_t)tail << 8 * (n - 4) | head, 0);
+    }
+    const unsigned char *const b = (const unsigned char *)p;
+    return vec_from((uint64_t)b[n - 1] << 8 * (n - 1) | (uint64_t)b[n / 2] << 8 * (n / 2) | b[0], 0);
 }
 
 /*
- * Escaping grows a string at most 6x ('"' -> "&quot;"). Refuse sizes whose
- * worst case doesn't fit in a long (only reachable on 32-bit platforms).
+ * Writes the first n bytes of v, escaped, and returns their end. v holds
+ * the bytes at p, zero-padded if n < 16. After each entity the rest of the
+ * chunk is written again behind it; with `more` that is reloaded, which is
+ * cheaper than shifting v but reads p[0, 32).
  */
-static inline void check_escaped_size(long len, long fixed)
+static inline char *escape_chunk(char *out, const char *p, r2h_vec v, r2h_mask mask, long n, int more)
 {
-    if (len > (LONG_MAX - fixed) / 6) rb_raise(rb_eArgError, "string too large to escape");
+    long done = 0;
+
+    store_vec(out, v);
+    for (; mask; mask &= mask - 1) {
+        const long at = R2H_FIRST(mask);
+        out = write_entity(out + at - done, (unsigned char)p[at]);
+        done = at + 1;
+        store_vec(out, more ? load_vec(p + done) : drop_bytes(v, done));
+    }
+    return out + n - done;
 }
 
-/* Writes the escaped form of p[0, len) to out; returns the new end. */
-static char *escape_into(char *out, const char *p, long len)
+static inline int is_clean(const char *p, long len)
 {
-    const char *const end = p + len;
+    if (len < R2H_CHUNK) return len == 0 || !escapable(load_short(p, len));
 
-    while (p < end) {
-        const long run = find_escapable(p, end - p);
-        memcpy(out, p, (size_t)run);
-        out += run;
-        p += run;
-        if (p == end) break;
-
-        const unsigned char c = (unsigned char)*p++;
-        const long size = EXTRA[c] + 1;
-        memcpy(out, ESCAPES[c], (size_t)size);
-        out += size;
+    const char *const last = p + len - R2H_CHUNK;
+    for (; p < last; p += R2H_CHUNK) {
+        if (escapable(load_vec(p))) return 0;
     }
-    return out;
+    return !escapable(load_vec(last));
+}
+
+/*
+ * Writes the first len bytes of str, escaped, at out, the end of buf, and
+ * returns their end. The caller has reserved len + reserve bytes there;
+ * reserve is R2H_ESCAPE_ROOM plus what the caller writes next, for which
+ * there is still room on return. buf grows when the escapes need more.
+ * Without a buf (0) out must have room for the worst case,
+ * len * 6 + R2H_ESCAPE_ROOM.
+ */
+static inline char *escape_into(VALUE buf, char *out, VALUE str, long len, long reserve)
+{
+    const char *p = RSTRING_PTR(str);
+    r2h_vec v;
+
+    if (len >= R2H_CHUNK) {
+        const long total = len;
+        const char *limit = buf ? r2h_buf_limit(buf) : NULL;
+        do {
+            v = load_vec(p);
+            const r2h_mask mask = escapable(v);
+            if (RB_LIKELY(!mask)) {
+                store_vec(out, v);
+                out += R2H_CHUNK;
+            } else {
+                out = escape_chunk(out, p, v, mask, R2H_CHUNK, len >= 2 * R2H_CHUNK);
+            }
+            p += R2H_CHUNK;
+            len -= R2H_CHUNK;
+            if (RB_UNLIKELY(mask && buf && limit - out < len + reserve)) {
+                out = grow(buf, out, &limit, len + reserve);
+                p = RSTRING_PTR(str) + total - len;
+            }
+        } while (len >= R2H_CHUNK);
+        if (len == 0) return out;
+        v = drop_bytes(load_vec(p + len - R2H_CHUNK), R2H_CHUNK - len);
+    } else {
+        if (len == 0) return out;
+        v = load_short(p, len);
+    }
+    return escape_chunk(out, p, v, escapable(v), len, 0);
+}
+#else
+static inline long clean_run(const char *p, long len)
+{
+    long i = 0;
+    while (i < len && !ENTITIES[(unsigned char)p[i]].size) i++;
+    return i;
+}
+
+static inline int is_clean(const char *p, long len)
+{
+    return clean_run(p, len) == len;
+}
+
+/* Same contract as the vector version. */
+static inline char *escape_into(VALUE buf, char *out, VALUE str, long len, long reserve)
+{
+    const char *p = RSTRING_PTR(str);
+    const char *limit = buf ? r2h_buf_limit(buf) : NULL;
+    long done = 0;
+
+    for (;;) {
+        const long run = clean_run(p + done, len - done);
+        memcpy(out, p + done, (size_t)run);
+        out += run;
+        done += run;
+        if (done == len) return out;
+        out = write_entity(out, (unsigned char)p[done++]);
+        if (RB_UNLIKELY(buf && limit - out < len - done + reserve)) {
+            out = grow(buf, out, &limit, len - done + reserve);
+            p = RSTRING_PTR(str);
+        }
+    }
+}
+#endif
+
+/* Reservations add to the length; only reachable on 32-bit platforms. */
+static inline void check_escaped_size(long len)
+{
+    if (RB_UNLIKELY(len > LONG_MAX / 2)) rb_raise(rb_eArgError, "string too large to escape");
 }
 
 /*
@@ -176,18 +303,11 @@ void r2h_append_escaped_wrapped(VALUE buf, const char *before, long before_len, 
     /* Growing buf would free the bytes we are reading if they are the same string. */
     if (str == buf) str = rb_str_dup(str);
 
-    const char *p = RSTRING_PTR(str);
-    const long len = RSTRING_LEN(str);
-    check_escaped_size(len, before_len + after_len + RSTRING_LEN(buf));
-    const long first = find_escapable(p, len);
-    const long extra = first == len ? 0 : escaped_extra(p + first, len - first);
-
-    char *out = r2h_buf_reserve(buf, before_len + len + extra + after_len);
-    p = RSTRING_PTR(str); /* reserve may run GC; str is guarded below */
+    const long len = RSTRING_LEN(str), reserve = R2H_ESCAPE_ROOM + after_len;
+    check_escaped_size(len);
+    char *out = r2h_buf_reserve(buf, before_len + len + reserve);
     if (before_len) memcpy(out, before, (size_t)before_len);
-    out += before_len;
-    memcpy(out, p, (size_t)first);
-    out = escape_into(out + first, p + first, len - first);
+    out = escape_into(buf, out + before_len, str, len, reserve);
     if (after_len) memcpy(out, after, (size_t)after_len);
     r2h_buf_commit(buf, out + after_len);
     RB_GC_GUARD(str);
@@ -202,18 +322,19 @@ void r2h_append_raw(VALUE buf, VALUE str)
 {
     str = r2h_utf8_compatible(str);
     if (str == buf) str = rb_str_dup(str);
-    r2h_buf_cat(buf, RSTRING_PTR(str), RSTRING_LEN(str));
+
+    const long len = RSTRING_LEN(str);
+    char *const out = r2h_buf_reserve(buf, len);
+    memcpy(out, RSTRING_PTR(str), (size_t)len); /* read after the reserve: see grow */
+    r2h_buf_commit(buf, out + len);
     RB_GC_GUARD(str);
 }
 
 /*
  * Binary input, and US-ASCII input with non-ASCII bytes (a read under
  * LANG=C), hold UTF-8 bytes (see r2h_utf8_compatible): escape_html labels
- * the result UTF-8. Kept out of line: inlined (or called only for non-UTF-8
- * input), gcc 16 compiled escape_html's scan of a clean 10KB string about
- * 25% slower.
+ * the result UTF-8.
  */
-NOINLINE(static int holds_utf8_bytes(VALUE str));
 static int holds_utf8_bytes(VALUE str)
 {
     const int index = ENCODING_GET_INLINED(str);
@@ -229,28 +350,30 @@ static int holds_utf8_bytes(VALUE str)
 static VALUE native_escape_html(VALUE mod, VALUE obj)
 {
     VALUE str = r2h_utf8_compatible(rb_obj_as_string(obj));
-    const char *p = RSTRING_PTR(str);
     const long len = RSTRING_LEN(str);
-    const long first = find_escapable(p, len);
+    const int clean = is_clean(RSTRING_PTR(str), len);
     const int binary = holds_utf8_bytes(str);
 
-    if (first == len) {
+    if (clean) {
         if (!binary) return OBJ_FROZEN(str) ? str : rb_str_dup(str);
         VALUE copy = rb_str_dup(str);
         rb_enc_associate(copy, rb_utf8_encoding());
         return copy;
     }
 
-    check_escaped_size(len, 0);
-    VALUE result = rb_str_buf_new(len + escaped_extra(p + first, len - first));
-    if (binary) {
-        rb_enc_associate(result, rb_utf8_encoding());
+    check_escaped_size(len);
+    rb_encoding *const enc = binary ? rb_utf8_encoding() : rb_enc_get(str);
+    VALUE result;
+    if (len <= R2H_ON_STACK) {
+        /* By way of the stack: a String of the exact size costs less to allocate than one with room to spare. */
+        char escaped[R2H_ON_STACK * 6 + R2H_ESCAPE_ROOM];
+        const char *const end = escape_into(0, escaped, str, len, R2H_ESCAPE_ROOM);
+        result = rb_enc_str_new(escaped, end - escaped, enc);
     } else {
-        rb_enc_copy(result, str);
+        result = rb_str_buf_new(len + len / 4 + R2H_ESCAPE_ROOM);
+        rb_enc_associate(result, enc);
+        r2h_buf_commit(result, escape_into(result, RSTRING_PTR(result), str, len, R2H_ESCAPE_ROOM));
     }
-    char *out = RSTRING_PTR(result);
-    memcpy(out, p, (size_t)first);
-    r2h_buf_commit(result, escape_into(out + first, p + first, len - first));
     RB_GC_GUARD(str);
     return result;
 }

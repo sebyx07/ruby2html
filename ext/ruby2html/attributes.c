@@ -5,9 +5,19 @@
  *   true / false        -> bare attribute / omitted; data-*, aria-* and the
  *                          enumerated draggable/spellcheck/contenteditable
  *                          get "true" / "false" because there the value matters
- *   Hash                -> expanded: data: { user_id: 1 } -> data-user-id="1"
- *   Array               -> space-separated tokens, nil/false skipped
+ *   class: Hash         -> tokens: each key whose value is truthy
+ *   style: Hash         -> CSS declarations, nil/false values skipped:
+ *                          { font_size: '12px' } -> font-size: 12px
+ *   any other Hash      -> expanded: data: { user_id: 1 } -> data-user-id="1"
+ *   Array               -> space-separated tokens, nil/false skipped; a Hash
+ *                          in it adds the keys whose value is truthy
  *   anything else       -> to_s, escaped
+ *
+ * Only a top-level attribute named exactly `class` or `style` reads its Hash
+ * this way: for every other name a Hash has always meant "expand".
+ *
+ * A Hash that selects nothing (class: { active: false }, style: {}, data: {})
+ * writes no attribute; an Array always writes one (class: [] -> class="").
  *
  * Names are validated rather than escaped: a name containing quotes,
  * whitespace, = < > or / could inject markup, so it raises ArgumentError.
@@ -38,17 +48,13 @@ static int is_invalid_name_byte(unsigned char c)
     return c <= ' ' || c == 0x7F || c == '"' || c == '\'' || c == '<' || c == '>' || c == '/' || c == '=';
 }
 
-static VALUE key_to_str(VALUE key)
+/* An attribute, property or tag name as a String. */
+VALUE r2h_name_to_str(VALUE name)
 {
-    if (SYMBOL_P(key)) return rb_sym2str(key);
-    if (RB_TYPE_P(key, T_STRING)) return key;
-    return rb_obj_as_string(key);
+    if (SYMBOL_P(name)) return rb_sym2str(name);
+    return rb_obj_as_string(name); /* a String as is */
 }
 
-/*
- * Writes ` name` (or ` prefix-name` with _ turned into -) and returns the
- * offset of the name within buf so callers can inspect or roll it back.
- */
 /*
  * Error path only: report the full name as written (`data-x onclick`), like
  * PureRuby. Built from the raw bytes, labelled UTF-8 like the output: the
@@ -61,26 +67,28 @@ static void raise_invalid_name(const attr_ctx *ctx, VALUE name)
     VALUE full = rb_utf8_str_new(NULL, 0);
 
     if (nested) {
-        rb_str_cat(full, RSTRING_PTR(ctx->prefix), RSTRING_LEN(ctx->prefix));
+        r2h_append_raw(full, ctx->prefix);
         R2H_BUF_CAT_LIT(full, "-");
     }
     const long offset = RSTRING_LEN(full);
-    rb_str_cat(full, RSTRING_PTR(name), RSTRING_LEN(name));
+    r2h_append_raw(full, name);
     if (nested) {
         char *p = RSTRING_PTR(full);
         for (long i = offset; i < RSTRING_LEN(full); i++) {
             if (p[i] == '_') p[i] = '-';
         }
     }
-    RB_GC_GUARD(name);
     rb_raise(rb_eArgError, "invalid attribute name: %+" PRIsVALUE, full);
 }
 
+/*
+ * Writes ` name` (or ` prefix-name` with _ turned into -) and returns the
+ * offset of the name within buf so callers can inspect or roll it back.
+ */
 static long append_name(const attr_ctx *ctx, VALUE key)
 {
-    VALUE name = r2h_utf8_compatible(key_to_str(key));
-    if (name == ctx->buf) name = rb_str_dup(name); /* reserve below may move buf's bytes */
-    const char *src = RSTRING_PTR(name);
+    VALUE name = r2h_utf8_compatible(r2h_name_to_str(key));
+    if (name == ctx->buf) name = rb_str_dup(name); /* the writes below change buf */
     const long len = RSTRING_LEN(name);
     const int nested = !NIL_P(ctx->prefix);
     const long prefix_len = nested ? RSTRING_LEN(ctx->prefix) + 1 : 0;
@@ -89,6 +97,7 @@ static long append_name(const attr_ctx *ctx, VALUE key)
 
     const long start = RSTRING_LEN(ctx->buf) + 1;
     char *out = r2h_buf_reserve(ctx->buf, 1 + prefix_len + len);
+    const char *const src = RSTRING_PTR(name); /* read after the reserve: see grow in html_escape.c */
     *out++ = ' ';
     if (nested) {
         memcpy(out, RSTRING_PTR(ctx->prefix), (size_t)(prefix_len - 1));
@@ -132,45 +141,137 @@ static int has_string_boolean(VALUE buf, long start)
         R2H_NAMED(name, len, "contenteditable");
 }
 
-static void append_token_list(VALUE buf, VALUE tokens, int *first, int depth)
+/* obj.to_s, escaped. html_safe? means nothing inside an attribute value. */
+static void append_scalar(VALUE buf, VALUE obj)
 {
-    check_nesting(depth);
-    for (long i = 0; i < RARRAY_LEN(tokens); i++) {
-        VALUE token = RARRAY_AREF(tokens, i);
-
-        if (!RTEST(token)) continue;
-        if (RB_TYPE_P(token, T_ARRAY)) {
-            append_token_list(buf, token, first, depth + 1);
-            continue;
-        }
-        if (!*first) R2H_BUF_CAT_LIT(buf, " ");
-        *first = 0;
-        r2h_append_escaped(buf, SYMBOL_P(token) ? rb_sym2str(token) : rb_obj_as_string(token));
+    switch (rb_type(obj)) {
+    case T_STRING:
+        r2h_append_escaped(buf, obj);
+        break;
+    case T_SYMBOL:
+        r2h_append_escaped(buf, rb_sym2str(obj));
+        break;
+    case T_FIXNUM:
+        r2h_append_long(buf, FIX2LONG(obj));
+        break;
+    default:
+        r2h_append_escaped(buf, rb_obj_as_string(obj));
     }
+}
+
+/* The items of one attribute value: tokens or CSS declarations. */
+typedef struct {
+    VALUE buf;
+    int empty; /* no item written yet */
+    int depth;
+} value_list;
+
+static void append_separator(value_list *list, const char *separator, long len)
+{
+    if (!list->empty) r2h_buf_cat(list->buf, separator, len);
+    list->empty = 0;
+}
+
+static void append_token(value_list *list, VALUE token);
+
+static int append_token_if(VALUE token, VALUE condition, VALUE data)
+{
+    if (RTEST(condition)) append_token((value_list *)data, token);
+    return ST_CONTINUE;
+}
+
+static void append_token(value_list *list, VALUE token)
+{
+    if (!RTEST(token)) return;
+
+    const int is_array = RB_TYPE_P(token, T_ARRAY);
+    if (!is_array && !RB_TYPE_P(token, T_HASH)) {
+        append_separator(list, " ", 1);
+        append_scalar(list->buf, token);
+        return;
+    }
+
+    check_nesting(++list->depth);
+    if (is_array) {
+        for (long i = 0; i < RARRAY_LEN(token); i++) append_token(list, RARRAY_AREF(token, i));
+    } else {
+        rb_hash_foreach(token, append_token_if, (VALUE)list);
+    }
+    list->depth--;
+}
+
+/*
+ * One `property: value` of a style Hash. Property names are dasherized,
+ * except custom properties (--gap), whose names are case- and
+ * character-sensitive.
+ *
+ * Names and values are HTML-escaped, so they cannot leave the attribute.
+ * They are NOT CSS-escaped: a value holding `;` adds declarations of its own
+ * (`red; position: fixed; inset: 0`) and url(...) makes a request. Check
+ * user input against a list of allowed values before it gets here.
+ */
+static int append_declaration(VALUE property, VALUE value, VALUE data)
+{
+    value_list *list = (value_list *)data;
+    VALUE buf = list->buf;
+
+    if (!RTEST(value)) return ST_CONTINUE;
+
+    append_separator(list, "; ", 2);
+    VALUE str = r2h_name_to_str(property); /* its to_s may write to buf */
+    const long start = RSTRING_LEN(buf);
+    r2h_append_escaped(buf, str);
+
+    /* In place, after escaping: no entity contains an underscore. */
+    char *name = RSTRING_PTR(buf) + start;
+    const long len = RSTRING_LEN(buf) - start;
+    if (!R2H_PREFIX(name, len, "--")) {
+        for (long i = 0; i < len; i++) {
+            if (name[i] == '_') name[i] = '-';
+        }
+    }
+    R2H_BUF_CAT_LIT(buf, ": ");
+    append_scalar(buf, value);
+    return ST_CONTINUE;
 }
 
 static void append_value(VALUE buf, VALUE value)
 {
     R2H_BUF_CAT_LIT(buf, "=\"");
-    switch (rb_type(value)) {
-    case T_STRING:
-        r2h_append_escaped(buf, value);
-        break;
-    case T_SYMBOL:
-        r2h_append_escaped(buf, rb_sym2str(value));
-        break;
-    case T_FIXNUM:
-        r2h_append_long(buf, FIX2LONG(value));
-        break;
-    case T_ARRAY: {
-        int first = 1;
-        append_token_list(buf, value, &first, 1);
-        break;
-    }
-    default:
-        r2h_append_escaped(buf, rb_obj_as_string(value));
+    if (RB_TYPE_P(value, T_ARRAY)) {
+        value_list list = { buf, 1, 0 };
+        append_token(&list, value);
+    } else {
+        append_scalar(buf, value);
     }
     R2H_BUF_CAT_LIT(buf, "\"");
+}
+
+/*
+ * class: { active: on } and style: { color: 'red' }, whose name has just been
+ * written at `start`. Returns 0, having written nothing, for any other name.
+ */
+static int append_hash_value(VALUE buf, long start, VALUE hash)
+{
+    const char *name = RSTRING_PTR(buf) + start;
+    const long len = RSTRING_LEN(buf) - start;
+    const int is_class = R2H_NAMED(name, len, "class");
+    value_list list = { buf, 1, 0 };
+
+    if (!is_class && !R2H_NAMED(name, len, "style")) return 0;
+
+    R2H_BUF_CAT_LIT(buf, "=\"");
+    if (is_class) {
+        append_token(&list, hash);
+    } else {
+        rb_hash_foreach(hash, append_declaration, (VALUE)&list);
+    }
+    if (list.empty) {
+        rb_str_set_len(buf, start - 1);
+    } else {
+        R2H_BUF_CAT_LIT(buf, "\"");
+    }
+    return 1;
 }
 
 static int append_attribute(VALUE key, VALUE value, VALUE data)
@@ -194,6 +295,8 @@ static int append_attribute(VALUE key, VALUE value, VALUE data)
         }
         break;
     case T_HASH: {
+        if (NIL_P(ctx->prefix) && append_hash_value(buf, start, value)) break;
+
         /* The name just written becomes the prefix of the nested keys. */
         attr_ctx nested = { buf, rb_enc_str_new(RSTRING_PTR(buf) + start, RSTRING_LEN(buf) - start, rb_utf8_encoding()), ctx->depth + 1 };
         rb_str_set_len(buf, start - 1);
@@ -206,6 +309,13 @@ static int append_attribute(VALUE key, VALUE value, VALUE data)
         append_value(buf, value);
     }
     return ST_CONTINUE;
+}
+
+/* One top-level attribute, by the same rules as r2h_append_attributes. */
+void r2h_append_attribute(VALUE buf, VALUE key, VALUE value)
+{
+    attr_ctx ctx = { buf, Qnil, 0 };
+    append_attribute(key, value, (VALUE)&ctx);
 }
 
 void r2h_append_attributes(VALUE buf, VALUE attrs)

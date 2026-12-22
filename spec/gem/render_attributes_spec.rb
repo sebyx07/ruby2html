@@ -47,6 +47,67 @@ RenderSpecHelper.describe_each 'Ruby2html attributes' do
     expect(attrs(class: [])).to eq(' class=""')
   end
 
+  describe 'conditional class tokens' do
+    it 'adds the keys of a class Hash whose value is truthy' do
+      expect(attrs(class: { active: true, 'btn-lg': 1, hidden: false, 'x y' => 'yes', old: nil })).to eq(' class="active btn-lg x y"')
+      expect(attrs('class' => { active: true })).to eq(' class="active"')
+    end
+
+    it 'does the same for a Hash inside a token Array, for any attribute' do
+      expect(attrs(class: ['btn', { active: true, off: false }, nil, [{ nested: 1 }], 'end'])).to eq(' class="btn active nested end"')
+      expect(attrs(rel: ['noopener', { nofollow: true, ugc: nil }])).to eq(' rel="noopener nofollow"')
+    end
+
+    it 'keeps token names as written and escapes them' do
+      expect(attrs(class: { 'md:w_1/2' => true, '"><b>': true, 5 => true })).to eq(' class="md:w_1/2 &quot;&gt;&lt;b&gt; 5"')
+    end
+
+    it 'treats a key like any other token: nil is skipped, an Array is flattened' do
+      expect(attrs(class: { nil => true, false => true, ['a', nil, 'b'] => true })).to eq(' class="a b"')
+    end
+
+    it 'omits the attribute when a Hash selects nothing, as data: {} does; an Array always writes it' do
+      expect(attrs(class: {}, id: 'x')).to eq(' id="x"')
+      expect(attrs(class: { active: false, nil => true }, id: 'x')).to eq(' id="x"')
+      expect(attrs(class: [{ active: false }])).to eq(' class=""')
+      expect(attrs(class: { '' => true })).to eq(' class=""')
+    end
+
+    it 'leaves every other Hash attribute expanding' do
+      expect(attrs(data: { class: { active: true }, style: { color: 'red' } }, aria: { a: false }))
+        .to eq(' data-class-active="true" data-style-color="red" aria-a="false"')
+      expect(attrs(rel: { a: 'x' }, class_name: { b: 1 }, CLASS: { c: 1 })).to eq(' rel-a="x" class_name-b="1" CLASS-c="1"')
+    end
+  end
+
+  describe 'style Hash' do
+    it 'writes CSS declarations, dasherizing property names' do
+      expect(attrs(style: { color: 'red', font_size: '12px', 'line-height': 1.5, z_index: 3, display: :flex }))
+        .to eq(' style="color: red; font-size: 12px; line-height: 1.5; z-index: 3; display: flex"')
+      expect(attrs('style' => { 'margin_top' => 0, _webkit_line_clamp: 2 })).to eq(' style="margin-top: 0; -webkit-line-clamp: 2"')
+    end
+
+    it 'skips nil and false, and omits the attribute when nothing is left' do
+      expect(attrs(style: { color: nil, margin: false, top: 0 })).to eq(' style="top: 0"')
+      expect(attrs(style: { color: nil }, id: 'x')).to eq(' id="x"')
+      expect(attrs(style: {}, id: 'x')).to eq(' id="x"')
+    end
+
+    it 'keeps custom property names as written' do
+      expect(attrs(style: { '--gap': '4px', '--my_Var' => 'x', '--': 1 })).to eq(' style="--gap: 4px; --my_Var: x; --: 1"')
+    end
+
+    it 'escapes names and values, html_safe or not' do
+      expect(attrs(style: { background: %q(url("a'b")), content: '"><script>'.html_safe, '<"' => '&' }))
+        .to eq(' style="background: url(&quot;a&#39;b&quot;); content: &quot;&gt;&lt;script&gt;; &lt;&quot;: &amp;"')
+    end
+
+    it 'leaves String and Array values alone' do
+      expect(attrs(style: 'color: red')).to eq(' style="color: red"')
+      expect(attrs(style: ['color: red;', nil, 'top: 0'])).to eq(' style="color: red; top: 0"')
+    end
+  end
+
   it 'accepts String keys' do
     expect(attrs('data-remote' => 'true', 'class' => 'x')).to eq(' data-remote="true" class="x"')
   end
@@ -63,8 +124,11 @@ RenderSpecHelper.describe_each 'Ruby2html attributes' do
     recursive_hash[:a] = recursive_hash
     recursive_array = []
     recursive_array << recursive_array
+    recursive_tokens = {}
+    recursive_tokens[[recursive_tokens]] = true
     expect { attrs(data: recursive_hash) }.to raise_error(ArgumentError, /nested/)
     expect { attrs(class: recursive_array) }.to raise_error(ArgumentError, /nested/)
+    expect { attrs(class: recursive_tokens) }.to raise_error(ArgumentError, /nested/)
     expect(attrs(class: ['', 'a', [''], 'b'])).to eq(' class=" a  b"')
   end
 

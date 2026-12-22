@@ -1,5 +1,6 @@
 /*
- * Text content: tag arguments, block return values, #plain and #component.
+ * Text content: tag arguments, block return values, #plain, #component,
+ * #doctype and #html_comment.
  */
 #include "buffer.h"
 
@@ -48,19 +49,27 @@ static int is_html_safe(VALUE obj)
     return rb_respond_to(obj, r2h_id_html_safe_p) && RTEST(rb_funcall(obj, r2h_id_html_safe_p, 0));
 }
 
-/* Escapes obj.to_s unless it is html_safe? (e.g. an ActiveSupport::SafeBuffer). */
+/*
+ * A plain String is never html_safe?; only subclasses (ActiveSupport's
+ * SafeBuffer) need the call. rb_obj_class (not RBASIC_CLASS) so a String with
+ * a singleton html_safe? can't spoof safety (matches PureRuby's instance_of?).
+ */
+static int is_safe_string(VALUE str)
+{
+    return rb_obj_class(str) != rb_cString && is_html_safe(str);
+}
+
+/*
+ * Escapes obj.to_s unless obj or that String is html_safe?. ERB asks the
+ * String: an ActionText::RichText has no html_safe?, its to_s is a SafeBuffer.
+ */
 void r2h_append_text(VALUE buf, VALUE obj)
 {
     switch (rb_type(obj)) {
     case T_NIL:
         return;
     case T_STRING:
-        /*
-         * A plain String is never html_safe?; only subclasses need the call.
-         * rb_obj_class (not RBASIC_CLASS) so a String with a singleton
-         * html_safe? can't spoof safety (matches PureRuby's instance_of?).
-         */
-        if (rb_obj_class(obj) != rb_cString && is_html_safe(obj)) {
+        if (is_safe_string(obj)) {
             r2h_append_raw(buf, obj);
         } else {
             r2h_append_escaped(buf, obj);
@@ -72,12 +81,15 @@ void r2h_append_text(VALUE buf, VALUE obj)
     case T_FIXNUM:
         r2h_append_long(buf, FIX2LONG(obj));
         return;
-    default:
-        if (is_html_safe(obj)) {
-            r2h_append_raw(buf, rb_obj_as_string(obj));
+    default: {
+        const int safe = is_html_safe(obj);
+        VALUE str = rb_obj_as_string(obj);
+        if (safe || is_safe_string(str)) {
+            r2h_append_raw(buf, str);
         } else {
-            r2h_append_escaped(buf, rb_obj_as_string(obj));
+            r2h_append_escaped(buf, str);
         }
+    }
     }
 }
 
@@ -113,6 +125,29 @@ static VALUE native_component(VALUE self, VALUE html)
     return Qnil;
 }
 
+static VALUE native_doctype(VALUE self)
+{
+    R2H_BUF_CAT_LIT(r2h_current_buffer(self), "<!DOCTYPE html>");
+    return Qnil;
+}
+
+/*
+ * html_comment(text): `<!-- text -->`.
+ *
+ * The HTML standard forbids comment text that starts with `>` or `->`, holds
+ * `<!--`, `-->` or `--!>`, or ends with `<!-`. Escaping the text like any
+ * other leaves no `<` or `>` in it, and the spaces around it keep its first
+ * and last characters away from the delimiters (a trailing `-` or `--!`). A
+ * browser does not decode entities in a comment: `&` reads `&amp;` there.
+ * html_safe? text is escaped too: safe markup may still contain `-->`.
+ */
+static VALUE native_html_comment(VALUE self, VALUE text)
+{
+    VALUE buf = r2h_current_buffer(self);
+    r2h_append_escaped_wrapped(buf, "<!-- ", 5, rb_obj_as_string(text), " -->", 4);
+    return Qnil;
+}
+
 void r2h_init_content(VALUE native)
 {
     r2h_id_current_output = rb_intern("@current_output");
@@ -121,4 +156,6 @@ void r2h_init_content(VALUE native)
 
     rb_define_method(native, "plain", native_plain, 1);
     rb_define_method(native, "component", native_component, 1);
+    rb_define_method(native, "doctype", native_doctype, 0);
+    rb_define_method(native, "html_comment", native_html_comment, 1);
 }

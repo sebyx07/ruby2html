@@ -111,10 +111,10 @@ RenderSpecHelper.describe_each 'Ruby2html::Render rollback edge cases' do
 end
 
 RSpec.describe 'Ruby2html::Native.define_tag' do
-  it 'renders a 32-character void tag without truncation' do
+  it 'renders a void tag of the maximum length without truncation' do
     skip 'C extension not loaded' unless Ruby2html.native?
 
-    name = 'x' * 32
+    name = 'x' * 64
     Ruby2html::Native.define_tag(name, name, true)
     expect(Ruby2html::Render.new { __send__(name) }.render).to eq("<#{name} />")
   ensure

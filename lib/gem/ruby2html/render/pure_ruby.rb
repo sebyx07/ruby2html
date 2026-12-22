@@ -29,6 +29,7 @@ module Ruby2html
   # returns the string itself when there is nothing to escape.
   module PureRuby
     INVALID_ATTRIBUTE_NAME = %r{[\x00-\x20\x7f"'<>/=]}
+    TAG_NAME = /\A[a-zA-Z][a-zA-Z0-9-]{0,63}\z/ # see validate_tag_name in tag_render.c
     STRING_BOOLEAN = /\A(?:data-|aria-|(?:draggable|spellcheck|contenteditable)\z)/
     MAX_NESTING = 32 # see R2H_MAX_NESTING in attributes.c
     ESCAPABLE = /[&<>"']/
@@ -36,27 +37,33 @@ module Ruby2html
     ESCAPES = { '&' => '&amp;', '<' => '&lt;', '>' => '&gt;', '"' => '&quot;', "'" => '&#39;' }.freeze
 
     class << self
+      # Each version tests for UTF-8 itself: calling utf8_compatible costs
+      # about as much as scanning a short string.
+      #
       # CRuby's ERB::Escape (erb >= 4, in C) is the fastest option and also
       # returns its argument untouched when it is clean.
       if RUBY_ENGINE == 'ruby' && defined?(ERB::Escape)
         # May return str itself: only for appending to the buffer.
         def escape(str)
-          ERB::Escape.html_escape(utf8_compatible(str))
+          str = utf8_compatible(str) unless str.encoding == Encoding::UTF_8
+          ERB::Escape.html_escape(str)
         end
       elsif defined?(Ruby2html::JavaNative)
         # JRuby: the Java escaper (ext/java). Byte-identical with the regex
         # branch below (and with the C extension); also returns str itself
         # when clean. utf8_compatible first, so it sees UTF-8/US-ASCII/BINARY.
         def escape(str)
-          Ruby2html::JavaNative.escape(utf8_compatible(str))
+          str = utf8_compatible(str) unless str.encoding == Encoding::UTF_8
+          Ruby2html::JavaNative.escape(str)
         end
       else
         def escape(str)
-          str = utf8_compatible(str)
-          # A UTF-8 regex raises on invalid bytes; Native passes them through.
-          return str.b.gsub(ESCAPABLE_BYTES, ESCAPES).force_encoding(Encoding::UTF_8) unless str.valid_encoding?
+          str = utf8_compatible(str) unless str.encoding == Encoding::UTF_8
+          return str.match?(ESCAPABLE) ? str.gsub(ESCAPABLE, ESCAPES) : str if str.valid_encoding?
 
-          str.match?(ESCAPABLE) ? str.gsub(ESCAPABLE, ESCAPES) : str
+          # A UTF-8 regex raises on invalid bytes; Native passes them through.
+          bytes = str.b
+          bytes.match?(ESCAPABLE_BYTES) ? bytes.gsub(ESCAPABLE_BYTES, ESCAPES).force_encoding(Encoding::UTF_8) : str
         end
       end
 
@@ -84,6 +91,14 @@ module Ruby2html
 
         str = obj.__send__(:to_s)
         String === str ? str : Kernel.instance_method(:to_s).bind_call(obj)
+      end
+
+      # See validate_tag_name in tag_render.c.
+      def tag_name(name)
+        str = utf8_compatible(as_string(name))
+        return str if TAG_NAME.match?(str.valid_encoding? ? str : str.b)
+
+        raise ArgumentError, "invalid tag name: #{str.dup.force_encoding(Encoding::UTF_8).inspect}"
       end
 
       # See r2h_current_buffer in content.c.
@@ -116,6 +131,7 @@ module Ruby2html
                 # untranscodable string), so do it before writing anything.
                 if !block_given? && String === content && content.instance_of?(String)
                   text = PureRuby.escape(content)
+                  text = text.dup if text.equal?(buffer) # which '<#{tag}>' is about to change
                   buffer << '<#{tag}>' << text << '</#{tag}>'
                   return
                 end
@@ -170,6 +186,57 @@ module Ruby2html
       nil
     end
 
+    def doctype
+      buffer = @current_output
+      buffer = __r2h_output(buffer) unless buffer && buffer.equal?(@__r2h_output)
+      buffer << '<!DOCTYPE html>'
+      nil
+    end
+
+    # Why escaping is enough for a comment: native_html_comment in content.c.
+    def html_comment(text)
+      buffer = @current_output
+      buffer = __r2h_output(buffer) unless buffer && buffer.equal?(@__r2h_output)
+      buffer << "<!-- #{PureRuby.escape(PureRuby.as_string(text))} -->"
+      nil
+    end
+
+    # tag_source and void_tag_source for a name known only at the call. All
+    # that is made from the name is made first: a block or a #to_s may change
+    # the caller's String.
+    def custom_element(name, content = nil, **attributes)
+      name = PureRuby.tag_name(name)
+      open = "<#{name}"
+      close = Render::VOID_ELEMENT_NAME.match?(name) ? nil : "</#{name}>"
+      buffer = @current_output
+      buffer = __r2h_output(buffer) unless buffer && buffer.equal?(@__r2h_output)
+
+      if attributes.empty?
+        if close && !block_given? && String === content && content.instance_of?(String)
+          buffer << "#{open}>#{PureRuby.escape(content)}#{close}"
+          return
+        end
+        buffer << open
+      else
+        __r2h_open_tag(buffer, open, attributes)
+      end
+      unless close
+        buffer << ' />'
+        return
+      end
+
+      buffer << '>'
+      if block_given?
+        size = buffer.bytesize
+        result = yield
+        __r2h_block_result(buffer, result) if buffer.bytesize == size
+      else
+        __r2h_text(buffer, content)
+      end
+      buffer << close
+      nil
+    end
+
     private
       # Validates (and relabels) a newly swapped-in @current_output once, then
       # remembers it: checking its class and encoding on every call costs the
@@ -182,12 +249,12 @@ module Ruby2html
         case obj
         when nil then nil
         when String
-          safe = !obj.instance_of?(String) && __r2h_html_safe?(obj)
-          buffer << (safe ? PureRuby.utf8_compatible(obj) : PureRuby.escape(obj))
+          buffer << (__r2h_safe_string?(obj) ? PureRuby.utf8_compatible(obj) : PureRuby.escape(obj))
         when Symbol, Integer then buffer << PureRuby.escape(obj.to_s)
         else
           safe = __r2h_html_safe?(obj)
           str = PureRuby.as_string(obj)
+          safe ||= __r2h_safe_string?(str)
           buffer << (safe ? PureRuby.utf8_compatible(str) : PureRuby.escape(str))
         end
       end
@@ -199,22 +266,30 @@ module Ruby2html
         end
       end
 
-      # rb_respond_to also answers for a BasicObject, which has no respond_to?.
+      # A plain String is never html_safe?, whatever its singleton says.
+      def __r2h_safe_string?(str)
+        !str.instance_of?(String) && __r2h_html_safe?(str)
+      end
+
+      # rb_respond_to also answers for a BasicObject, which has no respond_to?
+      # unless it is a proxy that defines one.
       def __r2h_html_safe?(obj)
-        responds = Kernel === obj ? obj.respond_to?(:html_safe?) : Kernel.instance_method(:respond_to?).bind_call(obj, :html_safe?)
+        own = Kernel === obj || Kernel.instance_method(:class).bind_call(obj).method_defined?(:respond_to?)
+        responds = own ? obj.respond_to?(:html_safe?) : Kernel.instance_method(:respond_to?).bind_call(obj, :html_safe?)
         responds && obj.html_safe?
       end
 
-      # Writes `<tag attr="..."`. If an attribute raises and the caller rescues,
-      # a half-written start tag would turn whatever is appended next into
-      # markup, so the buffer is rolled back to before the tag.
+      # Writes `<tag attr="..."`. If an attribute raises (or throws) and the
+      # caller goes on, a half-written start tag would turn whatever is appended
+      # next into markup, so the buffer is rolled back to before the tag.
+      # An ensure, not a rescue: a throw is not an exception.
       def __r2h_open_tag(buffer, open, attributes)
         mark = buffer.bytesize
         buffer << open
         __r2h_attributes(buffer, attributes, nil)
-      rescue Exception # rubocop:disable Lint/RescueException -- re-raised; any exception leaves the tag open
-        buffer.replace(buffer.byteslice(0, mark)) if !buffer.frozen? && buffer.bytesize >= mark
-        raise
+        written = true
+      ensure
+        buffer.replace(buffer.byteslice(0, mark)) if !written && !buffer.frozen? && buffer.bytesize >= mark
       end
 
       def __r2h_attributes(buffer, attributes, prefix, depth = 0)
@@ -236,8 +311,20 @@ module Ruby2html
           when String then buffer << ' ' << name << '="' << PureRuby.escape(value) << '"'
           when true then buffer << ' ' << name << (STRING_BOOLEAN.match?(checked) ? '="true"' : '')
           when false then buffer << ' ' << name << '="false"' if STRING_BOOLEAN.match?(checked)
-          when Hash then __r2h_attributes(buffer, value, name, depth + 1)
-          when Array then buffer << ' ' << name << '="' << __r2h_tokens(value) << '"'
+          when Hash
+            # The first token or declaration writes the attribute's name, so a
+            # Hash that selects nothing writes nothing.
+            if prefix.nil? && name == 'class'
+              buffer << '"' unless __r2h_tokens(buffer, value, ' class="', 1) == ' class="'
+            elsif prefix.nil? && name == 'style'
+              buffer << '"' unless __r2h_declarations(buffer, value, ' style="') == ' style="'
+            else
+              __r2h_attributes(buffer, value, name, depth + 1)
+            end
+          when Array
+            buffer << ' ' << name << '="'
+            __r2h_tokens(buffer, value, '', 1)
+            buffer << '"'
           else buffer << ' ' << name << '="' << PureRuby.escape(PureRuby.as_string(value)) << '"'
           end
         end
@@ -255,21 +342,45 @@ module Ruby2html
         name.b.tr('_', '-').force_encoding(Encoding::UTF_8)
       end
 
-      def __r2h_tokens(tokens)
-        __r2h_collect_tokens(tokens, [], 1).join(' ')
-      end
-
-      def __r2h_collect_tokens(tokens, collected, depth)
+      # Writes +separator+ before the first token and a space before the others.
+      # Returns the separator of a token to come: the one given if there was
+      # no token. A Hash holds conditional tokens: the keys whose value is truthy.
+      def __r2h_tokens(buffer, tokens, separator, depth)
         raise ArgumentError, "attributes nested more than #{MAX_NESTING} levels deep" if depth > MAX_NESTING
 
-        tokens.each do |token|
-          if Array === token
-            __r2h_collect_tokens(token, collected, depth + 1)
-          elsif token
-            collected << PureRuby.escape(PureRuby.as_string(token))
-          end
+        if Hash === tokens
+          tokens.each { |token, condition| separator = __r2h_token(buffer, token, separator, depth) if condition }
+        else
+          tokens.each { |token| separator = __r2h_token(buffer, token, separator, depth) }
         end
-        collected
+        separator
+      end
+
+      def __r2h_token(buffer, token, separator, depth)
+        case token
+        when String then buffer << separator << PureRuby.escape(token)
+        when Array, Hash then return __r2h_tokens(buffer, token, separator, depth + 1)
+        when nil, false then return separator
+        else buffer << separator << PureRuby.escape(PureRuby.as_string(token))
+        end
+        ' '
+      end
+
+      # The same for the CSS declarations of a style Hash. What the escaping does
+      # and doesn't protect from: append_declaration in attributes.c.
+      def __r2h_declarations(buffer, style, separator)
+        style.each do |property, value|
+          next unless value
+
+          buffer << separator
+          separator = '; '
+          property = PureRuby.utf8_compatible(PureRuby.as_string(property))
+          property = __r2h_dasherize(property) unless property.start_with?('--')
+          buffer << PureRuby.escape(property) << ': ' << PureRuby.escape(PureRuby.as_string(value))
+        end
+        separator
       end
   end
 end
+
+require_relative 'compiled_tag'

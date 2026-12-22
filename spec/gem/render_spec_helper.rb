@@ -14,8 +14,10 @@ end
 # Runs render specs against every available implementation: the C extension
 # (Ruby2html::Render itself, unless RUBY2HTML_DISABLE_EXT=1) and the
 # pure-Ruby fallback, mixed into a Render subclass so both can be compared in
-# one process.
+# one process. PureRuby has tag methods only where it is the implementation, so
+# it gets them here.
 module RenderSpecHelper
+  Ruby2html::Render.send(:define_tags, Ruby2html::PureRuby) if Ruby2html.native?
   PURE_RENDER = Class.new(Ruby2html::Render) { include Ruby2html::PureRuby }
 
   def self.implementations

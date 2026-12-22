@@ -19,7 +19,13 @@ skip_native_extension('TruffleRuby is faster on the pure-Ruby renderer') if RUBY
 
 require 'mkmf'
 
-skip_native_extension('no working C compiler') unless try_compile('int main(void) { return 0; }')
+# mkmf raises, instead of returning false, when there is no compiler or it can't build anything.
+compiles = begin
+  try_compile('int main(void) { return 0; }')
+rescue RuntimeError
+  false
+end
+skip_native_extension('no working C compiler') unless compiles
 
 # append_cflags keeps only flags the compiler accepts, so this works on gcc
 # and clang, Linux and macOS. No -march=native: the built gem may be copied
@@ -32,6 +38,10 @@ append_cflags('-fno-plt') if RbConfig::CONFIG['host_os'].include?('linux')
 append_cflags('-DR2H_NO_SIMD') if ENV['RUBY2HTML_NO_SIMD'] == '1'
 
 skip_native_extension('ruby/encoding.h not found') unless have_header('ruby/encoding.h')
+# The parts of a String that buffer.h reads and writes itself. Without them
+# (Ruby 3.3 moved the length) every write goes through libruby.
+have_struct_member('struct RString', 'len', 'ruby.h') || have_struct_member('struct RString', 'as.heap.len', 'ruby.h')
+have_struct_member('struct RString', 'as.heap.aux.capa', 'ruby.h')
 
 # CRuby is the reference platform, so a broken build there should fail
 # loudly. Elsewhere (TruffleRuby, ...) compile every source first and fall

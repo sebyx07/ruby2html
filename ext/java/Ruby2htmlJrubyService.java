@@ -12,6 +12,8 @@
 // Built by rake-compiler's Rake::JavaExtensionTask (see Rakefile) into
 // lib/gem/ruby2html/ruby2html_jruby.jar and shipped in the -java platform gem.
 
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import org.jruby.Ruby;
 import org.jruby.RubyModule;
 import org.jruby.RubyString;
@@ -34,21 +36,21 @@ public class Ruby2htmlJrubyService implements BasicLibraryService {
     }
 
     public static final class Escaper {
-        private static final byte AMP = '&', LT = '<', GT = '>', QUOT = '"', APOS = '\'';
-        private static final byte[] E_AMP = bytes("&amp;");
-        private static final byte[] E_LT = bytes("&lt;");
-        private static final byte[] E_GT = bytes("&gt;");
-        private static final byte[] E_QUOT = bytes("&quot;");
-        private static final byte[] E_APOS = bytes("&#39;");
+        // By byte value: what it becomes (null = not escapable), and how much longer that is.
+        private static final byte[][] ENTITIES = new byte[256][];
+        private static final byte[] EXTRA = new byte[256];
 
-        private static byte[] bytes(final String s) {
-            final byte[] b = new byte[s.length()];
-            for (int i = 0; i < s.length(); i++) b[i] = (byte) s.charAt(i);
-            return b;
+        static {
+            entity('&', "&amp;");
+            entity('<', "&lt;");
+            entity('>', "&gt;");
+            entity('"', "&quot;");
+            entity('\'', "&#39;");
         }
 
-        private static boolean escapable(final byte b) {
-            return b == AMP || b == LT || b == GT || b == QUOT || b == APOS;
+        private static void entity(final char c, final String text) {
+            ENTITIES[c] = text.getBytes(StandardCharsets.US_ASCII);
+            EXTRA[c] = (byte) (text.length() - 1);
         }
 
         // Ruby2html::JavaNative.escape(str) -> String
@@ -65,31 +67,40 @@ public class Ruby2htmlJrubyService implements BasicLibraryService {
                                          final IRubyObject arg) {
             final RubyString str = (RubyString) arg;
             final ByteList in = str.getByteList();
-            final byte[] src = in.getUnsafeBytes();
-            final int begin = in.getBegin();
-            final int len = in.getRealSize();
+            final int begin = in.getBegin(), end = begin + in.getRealSize();
 
-            int first = -1;
-            for (int i = 0; i < len; i++) {
-                if (escapable(src[begin + i])) { first = i; break; }
-            }
-            if (first < 0) return str; // nothing to escape: hand back the same string
+            if (isClean(in.getUnsafeBytes(), begin, end)) return str; // hand back the same string
 
-            final ByteList out = new ByteList(len + 16);
-            out.setEncoding(in.getEncoding());
-            out.append(src, begin, first);
-            for (int i = first; i < len; i++) {
-                final byte b = src[begin + i];
-                switch (b) {
-                    case AMP:  out.append(E_AMP);  break;
-                    case LT:   out.append(E_LT);   break;
-                    case GT:   out.append(E_GT);   break;
-                    case QUOT: out.append(E_QUOT); break;
-                    case APOS: out.append(E_APOS); break;
-                    default:   out.append(b);
-                }
+            // From here on a copy: every byte is read twice, and another thread may
+            // be changing the string in between.
+            final byte[] src = Arrays.copyOfRange(in.getUnsafeBytes(), begin, end);
+            long size = src.length;
+            for (final byte b : src) size += EXTRA[b & 0xFF];
+            if (size > Integer.MAX_VALUE) throw ctx.runtime.newArgumentError("string too large to escape");
+
+            final byte[] out = new byte[(int) size];
+            int copied = 0, to = 0;
+            for (int at = 0; at < src.length; at++) {
+                final byte[] entity = ENTITIES[src[at] & 0xFF];
+                if (entity == null) continue;
+                System.arraycopy(src, copied, out, to, at - copied);
+                to += at - copied;
+                System.arraycopy(entity, 0, out, to, entity.length);
+                to += entity.length;
+                copied = at + 1;
             }
-            return RubyString.newString(ctx.runtime, out);
+            System.arraycopy(src, copied, out, to, src.length - copied);
+            // ASCII was replaced with ASCII, so what JRuby knows of the input's characters
+            // (all ASCII, valid, broken or not looked at yet) holds for the result too: the
+            // append to the buffer that follows need not scan it again.
+            return RubyString.newString(ctx.runtime, new ByteList(out, in.getEncoding(), false), str.getCodeRange());
+        }
+
+        private static boolean isClean(final byte[] src, final int begin, final int end) {
+            for (int i = begin; i < end; i++) {
+                if (EXTRA[src[i] & 0xFF] != 0) return false;
+            }
+            return true;
         }
     }
 }
