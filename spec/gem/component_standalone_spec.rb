@@ -83,8 +83,9 @@ RSpec.describe Ruby2html::Component do
   it 'takes any object with #call as the content of render_into' do
     page = +'<hr>'
     callable = Class.new { define_method(:call) { page << 'called' } }.new
-    expect(component { div { content } }.render_into(page, nil, callable)).to be_nil
-    expect(page).to eq('<hr><div>called</div>')
+    bare = Class.new(BasicObject) { define_method(:call) { page << 'bare' } }.new
+    [callable, bare].each { |object| expect(component { div { content } }.render_into(page, nil, object)).to be_nil }
+    expect(page).to eq('<hr><div>called</div><div>bare</div>')
   end
 
   # As components took their content as a String before there was #capture.
@@ -105,6 +106,11 @@ RSpec.describe Ruby2html::Component do
     it 'gets the tags of the block there, from any depth' do
       outer = component { b 1; render(CountComponent.new) { i 'x'; render(CountComponent.new) { u 'y' }; plain 'z' }; b 2 }
       expect(outer.render_in).to eq('<b>1</b><section>37<i>x</i><section>8<u>y</u></section>z</section><b>2</b>')
+    end
+
+    it 'gets its own tags and those of the code around in the order they are written' do
+      outer = component { render(CountComponent.new) { |card| card.b 1; i 2; div { card.b 3; i 4 }; card.p { i 5; card.b 6 }; card.render(CountComponent.new) { card.u 7; i 8 }; card.b 9 } }
+      expect(outer.render_in).to eq('<section>111<b>1</b><i>2</i><div><b>3</b><i>4</i></div><p><i>5</i><b>6</b></p><section>16<u>7</u><i>8</i></section><b>9</b></section>')
     end
 
     it 'leaves the code around writing to the page when the block raises' do

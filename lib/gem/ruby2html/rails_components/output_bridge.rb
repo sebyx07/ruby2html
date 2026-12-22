@@ -56,12 +56,8 @@ module Ruby2html
           return super unless (around = OutputBridge.around(@output_buffer))
 
           buffer ||= ActionView::OutputBuffer.new
-          buffer << around.capture do
-            own = buffer.__r2h_redirect(around.raw_buffer) if ActionView::OutputBuffer === buffer
-            yield
-          ensure
-            buffer.__r2h_redirect(own) if own
-          end
+          around.capture { ActionView::OutputBuffer === buffer ? around.lend(buffer, &block) : __r2h_fill(buffer, around, &block) }
+          buffer
         end
 
         # A view whose buffer may be replaced: this one, or a copy if other threads or
@@ -79,6 +75,15 @@ module Ruby2html
             @_cycles = {} # cycle
           end
           copy
+        end
+
+        # Runs the block with +string+ as the output buffer.
+        def __r2h_fill(string, around, &block)
+          @output_buffer = filling = StringBuffer.new(string, around, block)
+          yield
+        ensure
+          filling&.flush
+          @output_buffer = around
         end
 
         # Another view of the same request, to use at the same time.

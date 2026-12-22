@@ -15,10 +15,11 @@ module Ruby2html
       SKIPPED_STATUSES = HtmlBeautifierMiddleware::SKIPPED_STATUSES
       # Comments, elements whose content is text, and tags with their attributes: a
       # </body> in one of them (a textarea's value) is not the end tag. As browsers
-      # do, one that is left open goes on to the end.
+      # do, one that is left open goes on to the end; <title/> in an <svg> is not.
       MARKUP = %r{
         <!--.*?(?:-->|\z) |
         (?<end></body\s*>) |
+        <(?:script|style|title)(?=[\s/>])\g<tag_end>(?<=/>) |
         <(?<text>script|style|textarea|title|iframe|noembed|noframes|xmp)(?=[\s/>])\g<tag_end>.*?(?:</\k<text>(?=[\s/>])|\z) |
         <[a-z]\g<tag_end>
         (?<tag_end>(?>(?:=\s*(?:"[^"]*"|'[^']*')|[^>])*)(?:>|\z)){0}

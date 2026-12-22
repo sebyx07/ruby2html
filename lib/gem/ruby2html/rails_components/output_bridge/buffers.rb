@@ -61,6 +61,18 @@ module Ruby2html
           @raw_buffer, @tag_output, @code = raw_buffer, tag_output, code
         end
 
+        # Runs the block while +buffer+ writes where this one does, and gives it what
+        # was written, also when the block raises: Rails would have written it by then.
+        def lend(buffer)
+          page = @raw_buffer
+          mark = page.bytesize
+          own = buffer.__r2h_redirect(page)
+          yield
+        ensure
+          buffer.__r2h_redirect(own)
+          buffer.safe_concat(OutputCapture.take(page, mark))
+        end
+
         # A form builder is there from now on; the code that gets the first one writes tags.
         def track_forms
           @forms ||= @code = true
@@ -167,6 +179,40 @@ module Ruby2html
             @component_buffer = component.output_buffer
             component.output_buffer = self
           end
+      end
+
+      # Stands in for a String given to +with_output_buffer+, which can't be made to
+      # write elsewhere. +concat+ goes straight to it, as in Rails, after the tags
+      # written before. The String gets those no sooner, so what the block itself
+      # appends to it between two tags ends up in front of them.
+      class StringBuffer < Buffer
+        def initialize(string, around, block)
+          @code = [block, around.tags?] if around.forms
+          super(string, around)
+          @string = @tag_output = string
+          @page = around.raw_buffer
+          @mark = @page.bytesize
+        end
+
+        def <<(value)
+          return super unless @raw_buffer.equal?(@string) # in a capture
+
+          flush
+          @string << value.to_s
+          self
+        end
+        alias concat <<
+        alias append= <<
+
+        def safe_concat(value)
+          @raw_buffer.equal?(@string) ? self << value.to_s.html_safe : super
+        end
+        alias safe_append= safe_concat
+
+        def flush
+          tags = OutputCapture.take(@page, @mark)
+          @string << tags.html_safe unless tags.empty?
+        end
       end
 
       # The markup of a block. ActionView's capture asks for its #presence, and

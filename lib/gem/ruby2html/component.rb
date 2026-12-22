@@ -109,7 +109,7 @@ module Ruby2html
       if view_context && (bridge = RailsComponents::OutputBridge.claim_and_open(view_context, self, buffer))
         view_context = bridge.view unless view_context.equal?(bridge.view) || RailsComponents::OutputBridge.component?(view_context)
       end
-      content = block && (view_context ? __r2h_captured_content(view_context, block) : __r2h_block_content(block))
+      content = block && (view_context ? __r2h_captured_content(view_context, block, bridge&.output) : __r2h_block_content(block))
       render_into(bridge ? bridge.output : buffer, bridge ? bridge.view : view_context && RailsComponents::OutputBridge.helpers(view_context), content)
       html = defined?(ActiveSupport::SafeBuffer) ? ActiveSupport::SafeBuffer.new(buffer) : buffer
       html = bridge.nested_result || html if bridge
@@ -131,7 +131,8 @@ module Ruby2html
       @current_output = buffer
       @__r2h_helpers = view_context
       @__r2h_content = content
-      __send__(self.class.__r2h_entry, &(Proc === content ? content : content&.method(:call)))
+      content = __r2h_callable_content(content) if content && !(Proc === content)
+      __send__(self.class.__r2h_entry, &content)
       nil
     ensure
       @current_output = previous_output
@@ -221,9 +222,8 @@ module Ruby2html
         page = parent&.current_output
         next __r2h_emit(block, *args) if page.nil? || page.equal?(@current_output)
 
-        # Cut off the page, where all the code the block may run writes to.
         value = nil
-        markup = RailsComponents::OutputCapture.cut(page) { value = block.call(*args) }
+        markup = __r2h_write_to(page) { RailsComponents::OutputCapture.cut(page) { value = block.call(*args) } }
         next component(markup) unless markup.empty?
 
         plain(value) if value.is_a?(String)
@@ -236,9 +236,31 @@ module Ruby2html
         __send__(self.class.__r2h_template, &content) if render?
       end
 
-      # The same for a block given to Rails' render: it may be ERB.
-      def __r2h_captured_content(view_context, block)
-        ->(*args) { plain(view_context.capture(*(args.empty? ? [self] : args), &block)) }
+      # The same for a block given to Rails' render: it may be ERB. +page+ is what
+      # the code in the view writes to, nil when that isn't ruby2html's String.
+      def __r2h_captured_content(view_context, block, page)
+        lambda do |*args|
+          args = [self] if args.empty?
+          next plain(view_context.capture(*args, &block)) if page.nil? || page.equal?(@current_output)
+
+          plain(__r2h_write_to(page) { view_context.capture(*args, &block) })
+        end
+      end
+
+      # The same for an object that only has to have +call+ (a BasicObject has nothing else).
+      def __r2h_callable_content(callable)
+        ->(*args) { callable.call(*args) }
+      end
+
+      # The block can call this component's tags, those of the code around and of
+      # other templates. To keep their order all have to write to one String: the
+      # page, where the markup is then cut off.
+      def __r2h_write_to(page)
+        own = @current_output
+        @current_output = page
+        yield
+      ensure
+        @current_output = own
       end
 
       # Runs a block of tags in place. A String it returns without writing

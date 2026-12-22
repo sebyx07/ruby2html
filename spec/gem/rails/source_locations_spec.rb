@@ -153,6 +153,13 @@ RSpec.describe Ruby2html::SourceLocations do
       end
     end
 
+    it 'finds the end tag after an element without content in an <svg>' do
+      ['<svg><title/></svg>', '<svg><style /><script href="x"/></svg>', '<svg><title>a</title><g/></svg>'].each do |html|
+        expect(call(["<body>#{html}</body>"], headers).last.join).to match(%r{\A<body>#{Regexp.escape(html)}<script src=[^>]*></script></body>\z}), html
+      end
+      expect(call(['<textarea/></body>'], headers).last).to eq(['<textarea/></body>']) # only there
+    end
+
     it 'finds the end tag after markup a browser forgives' do
       ['<p title="a>', '<p a=\'">b</p>', '< b', '<!doctype html>', '<3 <a href=x>', "it's", '<textareas>'].each do |html|
         expect(call(["<body>#{html}</body>"], headers).last.join).to match(%r{<script src=[^>]*></script></body>\z}), html

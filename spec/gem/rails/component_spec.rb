@@ -163,7 +163,13 @@ RSpec.describe Ruby2html::Component do
     expect(render_source('i 0; render(OuterComponent.new); i 9')).to match(%r{\A<i>0</i>#{box}<i>9</i>\z})
     block = "{ plain content_tag(:p) { b 1 }; concat 'c'; form_with(url: '/') { |f| p { f.label :q } } }"
     expect(render_source("i 0; render(BoxComponent.new) #{block}; plain content_tag(:i) { u 9 }")).to match(%r{\A<i>0</i>#{box}<i><u>9</u></i>\z})
+    # With its own tags in between, also from ERB.
+    mixed = '<section><b>1</b><p><i>2</i><b>3</b></p><b>4</b></section>'
+    expect(render_source('render(BoxComponent.new) { |box| box.b 1; plain content_tag(:p) { i 2; box.b 3 }; box.b 4 }')).to eq(mixed)
+    expect(view.render(inline: '<%= render(BoxComponent.new) do |box| %><% box.b 1 %><p><i>2</i><% box.b 3 %></p><% box.b 4 %><% end %>')).to eq(mixed)
     # Code of three templates: the block is the page's, the content the partial's.
+    tags = { 'spec/show.html.rb' => "render 'spec/part', body: -> { u 'x' }", 'spec/_part.html.erb' => '<%= render(BoxComponent.new) do %>[<%= capture(&body) %><%= content_tag(:i, &body) %>]<% end %>' }
+    expect(render_template(tags)).to eq('<section>[<u>x</u><i><u>x</u></i>]</section>')
     page = { 'spec/show.html.rb' => "i 0; render(layout: 'spec/part') #{block}; i 9", 'spec/_part.html.rb' => 'render(BoxComponent.new) { plain yield }' }
     expect(render_template(page)).to match(%r{\A<i>0</i>#{box}<i>9</i>\z})
   end
