@@ -34,6 +34,7 @@ Tools:
 - **`class:` and `style:` given a Hash** produce class names and declarations instead of `class-active="..."` and `style-color="..."` attributes. `data:`, `aria:` and other Hashes expand as before.
 - A Hash inside an Array gives its truthy keys as tokens, in every attribute: `'data-controller': ['menu', { search: @searchable }]`. It was written as `{search: true}`.
 - A `Ruby2html::Component` with a `render?` method that returns false renders nothing. The method was ignored before.
+- `capture` and `content_for` in a `.html.rb` template are ActionView's own. Inside the block of `with_output_buffer`, a method private to Rails, they no longer collect tags: use `capture` in its place.
 - `HtmlBeautifierMiddleware` leaves the contents of `<script>` and `<style>` exactly as they are.
 - `.html.rb` templates with many tags render 3x to 4x faster than in 2.1.1, with the C extension and on the pure-Ruby renderer: literal markup is generated once, when the template compiles, and tags with attributes no longer allocate a Hash. Output is unchanged. With YJIT, partials and collections of a few tags are 10% to 25% faster too.
 - What got slower: making Rails' captures and caching see the tags costs a little per render. A `Ruby2html::Component` of one or two tags rendered from ERB takes 0.3 to 0.4 µs longer with YJIT (12% to 23%); without YJIT small partials, components and ViewComponents take 1 to 4 µs longer, a ViewComponent with a block up to 8 µs. Compiling a template takes 2 to 3 times as long, about 1 ms for a page of 50 lines.
@@ -58,7 +59,6 @@ Tools:
 - `render stream: true` with an `.html.rb` layout and an ERB page sent an empty page.
 - A template with one `end` too many could render an empty page instead of raising a syntax error.
 - `.html.rb` files beside the components of an engine, or in another autoload path outside `app/`, stopped the app from booting.
-- `with_output_buffer` returned nothing for a block of tags.
 - A component rendered on a view that requests share (`ApplicationController.helpers`) no longer sees the `content_for` of another render, nor leaves its own there.
 - Instance variables whose names start like the renderer's own, such as `@root_category` or `@context_id`, were nil in `html { }` blocks.
 - A `Ruby2html::Component` rendered inside a ViewComponent got that ViewComponent as `helpers`, so the app's own helpers raised. If you worked around it with `helpers.helpers.x`, write `helpers.x`.
