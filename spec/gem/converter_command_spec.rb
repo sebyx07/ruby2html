@@ -128,8 +128,8 @@ RSpec.describe Ruby2html::Converter::Command do
       [] => 'a file, a directory or - for stdin',
       ['.'] => '--write, --check or --stdout for more than one file',
       %w[a.html b.html] => '--write, --check or --stdout for more than one file',
-      %w[a.html --delete] => 'only makes sense with --write',
-      %w[a.html --stdout --force] => 'only makes sense with --write',
+      %w[a.html --delete] => '--delete only makes sense with --write',
+      %w[a.html --stdout --force] => '--force only makes sense with --write',
       %w[- --write] => '- (stdin) can only be converted to stdout',
       %w[--nope] => 'invalid option: --nope'
     }.each do |argv, message|

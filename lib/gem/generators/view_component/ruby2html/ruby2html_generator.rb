@@ -26,6 +26,27 @@ module ViewComponent
       def copy_view_file
         super
       end
+
+      # The class was written before, by the view_component gem, with an ApplicationComponent as
+      # its parent if there is one. That of ruby2html:install is no ViewComponent.
+      def correct_parent
+        return unless defined?(::ApplicationComponent) && ::ApplicationComponent < ::Ruby2html::Component
+
+        gsub_file component_file, /^(\s*class \S+ <) ApplicationComponent$/, '\1 ViewComponent::Base'
+      end
+
+      # That gem has no example in ruby2html: it writes `ruby2html_template` with HTML.
+      def correct_inline_template
+        return unless options[:inline]
+
+        gsub_file component_file, /ruby2html_template <<~RUBY2HTML\n.*?RUBY2HTML$/m,
+          %(rb_template <<~RUBY\n    div "Add #{class_name} template here"\n  RUBY)
+      end
+
+      private
+        def component_file
+          File.join(component_path, class_path, "#{destination_file_name}.rb")
+        end
     end
   end
 end

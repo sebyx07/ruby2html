@@ -13,7 +13,7 @@ module Ruby2html
           def check_url(value, call)
             return unless call.scope.values.user_controlled?(value)
 
-            add(value, "the user chooses this URL: `#{source(value, 'it')}` may be a javascript: URL or point to another site",
+            add(value, "the user chooses this URL: #{quoted(value, 'it')} may be a javascript: URL or point to another site",
                 'check the scheme and host first, or build the URL with a route helper')
           end
       end

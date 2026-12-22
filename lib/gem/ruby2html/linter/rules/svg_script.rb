@@ -40,7 +40,7 @@ module Ruby2html
           def check_code(code, call)
             return if code.nil? || code.is_a?(Prism::SplatNode) || call.scope.values.safe_script?(code)
 
-            add(code, "browsers decode entities in an <svg> script, so escaping does not protect it: XSS if a user can influence `#{source(code, 'this code')}`",
+            add(code, "browsers decode entities in an <svg> script, so escaping does not protect it: XSS if a user can influence #{quoted(code, 'this code')}",
                 'write the value as JSON, `#{value.to_json}`, or put it in a data attribute and read it from there')
           end
       end

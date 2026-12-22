@@ -13,7 +13,11 @@ module Ruby2html
       'version' => 'show the version and the renderer in use',
       'help' => 'show the help of a command'
     }.freeze
+    RENDER_USAGE = 'Usage: ruby2html render FILE|- [--pretty]'
     ALIASES = { '-v' => 'version', '--version' => 'version', '-h' => 'help', '--help' => 'help' }.freeze
+
+    # What to leave out of a SystemCallError's message: "Permission denied @ rb_sysopen - a.rb".
+    C_FUNCTION = / @ \w+/
 
     # `render` failed; the message is for the user.
     Failure = Class.new(StandardError)
@@ -36,11 +40,13 @@ module Ruby2html
       status = dispatch(ALIASES.fetch(name, name), arguments)
       @stdout.flush # a closed pipe shows here, not at exit
       status
-    rescue Errno::EPIPE
-      # The reader (`| head`) has seen enough. Ruby would report it again when
-      # it flushes stdout at exit.
-      @stdout.reopen(File::NULL, 'w') if @stdout.equal?($stdout) && @stdout.is_a?(IO)
+    rescue Errno::EPIPE # the reader (`| head`) has seen enough
+      discard_output
       0
+    rescue SystemCallError => e # stdout is on a full disk
+      discard_output
+      @stderr.puts("ruby2html: #{e.message.sub(C_FUNCTION, '')}")
+      1
     rescue Failure => e
       @stderr.puts("ruby2html render: #{e.message}")
       1
@@ -49,6 +55,13 @@ module Ruby2html
     end
 
     private
+      # Ruby would report the output that is left again when it flushes stdout at exit.
+      def discard_output
+        @stdout.reopen(File::NULL, 'w') if @stdout.equal?($stdout) && @stdout.is_a?(IO)
+      rescue SystemCallError
+        nil # it is flushed here as well, and gone after that
+      end
+
       def dispatch(name, arguments)
         case name
         when 'convert' then Converter::Command.run(arguments, **@streams)
@@ -63,30 +76,37 @@ module Ruby2html
       def render(arguments)
         pretty = help = false
         parser = OptionParser.new do |options|
-          options.banner = "Usage: ruby2html render FILE|- [--pretty]\n\nRuns a file of ruby2html code without Rails and prints its HTML.\n\n"
+          options.banner = "#{RENDER_USAGE}\n\nRuns a file of ruby2html code without Rails and prints its HTML.\n\n"
           options.on('--pretty', 'indent the HTML (needs the htmlbeautifier gem)') { pretty = true }
           options.on('-h', '--help', 'show this help') { help = true }
         end
         paths = parser.parse(arguments)
-        return usage_error("render takes one file, or - for stdin (#{paths.size} given)") unless help || paths.size == 1
-
-        unless help || paths.first == '-' || File.exist?(paths.first)
-          @stderr.puts("ruby2html render: no such file or directory: #{paths.first}\n#{parser.banner.lines.first}")
-          return 2
+        if help
+          @stdout.puts(parser.help)
+          return 0
         end
+        return render_usage_error("it takes one file, or - for stdin (#{paths.size} given)") unless paths.size == 1
 
-        html = help ? parser.help : html_of(paths.first)
-        @stdout.puts(pretty && !help ? beautify(html) : html)
+        path = paths.first
+        return render_usage_error("no such file or directory: #{path}") unless path == '-' || File.exist?(path)
+
+        html = html_of(path)
+        @stdout.puts(pretty ? beautify(html) : html)
         0
       rescue OptionParser::ParseError => e
-        usage_error(e.message)
+        render_usage_error(e.message)
+      end
+
+      def render_usage_error(message)
+        @stderr.puts("ruby2html render: #{message}\n#{RENDER_USAGE}")
+        2
       end
 
       def html_of(path)
         source, name = path == '-' ? [@stdin.read, 'stdin'] : [File.read(path, encoding: Encoding::UTF_8), path]
         evaluate([source, name])
       rescue SystemCallError, SyntaxError => e
-        raise Failure, e.message.sub(' @ rb_sysopen', '')
+        raise Failure, e.message.sub(C_FUNCTION, '')
       rescue StandardError, NotImplementedError, LoadError => e
         line = e.backtrace_locations&.find { |location| location.path == name }&.lineno
         raise Failure, "#{name}#{":#{line}" if line}: #{e.message} (#{e.class})"
@@ -105,7 +125,8 @@ module Ruby2html
       end
 
       def version
-        @stdout.puts("ruby2html #{VERSION} (#{implementation}; #{RUBY_ENGINE} #{RUBY_ENGINE_VERSION}, Ruby #{RUBY_VERSION}, #{RUBY_PLATFORM})")
+        engine = "#{RUBY_ENGINE} #{RUBY_ENGINE_VERSION}, " unless RUBY_ENGINE == 'ruby'
+        @stdout.puts("ruby2html #{VERSION} (#{implementation}; #{engine}Ruby #{RUBY_VERSION}, #{RUBY_PLATFORM})")
         0
       end
 

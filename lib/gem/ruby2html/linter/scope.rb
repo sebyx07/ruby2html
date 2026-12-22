@@ -12,7 +12,7 @@ module Ruby2html
     # only receiverless calls are compiled into tags, so `self.label(:a, :b)` is
     # how to call the view's own method of that name, and it returns its value.
     class Scope
-      TAGS = Render::HTML5_TAGS.to_set { |tag| tag.tr('-', '_').to_sym }.freeze
+      TAGS = Render::TAG_METHODS.keys.to_set.freeze
       # Receivers that stand for the view: its helpers return, never write.
       VIEW = %i[helpers view_context].freeze
 
@@ -94,6 +94,11 @@ module Ruby2html
 
       def svg_builder?(node)
         parameter_kind(node) == :svg
+      end
+
+      # A field of a form_with builder, or an element of an svg.
+      def builder_output?(node)
+        svg_builder?(node.receiver) || (form_builder?(node.receiver) && Names::BUILDER_MARKUP.include?(node.name))
       end
 
       def builder?(node)

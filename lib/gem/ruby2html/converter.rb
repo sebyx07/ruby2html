@@ -76,7 +76,7 @@ module Ruby2html
     def convert
       tags = @erb ? Erb.scan(@source) : []
       code = RubyCode.new(@source, tags, @warnings, partial: @partial)
-      nodes = Parser.new(@source, tags, code).parse
+      nodes = Parser.new(@source, tags, code, @warnings).parse
       EndTags.new(@source, code).check(nodes)
       Whitespace.new(code).apply(nodes)
       Scopes.new(@source, code).apply(nodes)

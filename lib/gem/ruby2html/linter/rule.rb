@@ -44,6 +44,12 @@ module Ruby2html
           text = node.location.slice
           text.include?("\n") || text.length > 60 ? fallback : text
         end
+
+        # The same in backquotes for a message; not the fallback, which is prose.
+        def quoted(node, fallback)
+          text = source(node, nil)
+          text ? "`#{text}`" : fallback
+        end
     end
   end
 end

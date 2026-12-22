@@ -129,6 +129,7 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
             "text = if @a then 'yes' else 'no' end\np text",
             'ul { @items.each { |item| li item } }',
             "div { h2 'x'; @chart.render }",
+            "div { h2 'x'; @page.render_footer }",
             "div { h2 'x'; @tabs.each { |tab| li { i 'x'; tab.call } } }",
             "div { h2 'x'; nil }",
             'div { total = 0; @items.each { |item| total += item }; total }',
@@ -155,7 +156,10 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
           "plain safe_join([»link_to('a', '/'), »link_to('b', '/')])",
           "plain content_tag(:p, »link_to('a', '/'))",
           "td »render('x')"
-    finds 'output-as-argument', "svg { |s| s.g »link_to('a', '/') }"
+    finds 'output-as-argument', "svg { |s| s.g »link_to('a', '/') }", "svg { |s| s.g s.»path(d: 'M0 0') }",
+          "form_with(url: '/') { |f| div f.»label(:name), class: 'field' }"
+    accepts "form_with(url: '/') { |f| p f.object_name; p f.object.name; p f.rating_text(:stars); x = f.label(:a) }",
+            'items.each { |f| p f.label(:x) }'
     accepts "li { a 'Home', href: '/' }", "li { link_to 'Home', '/' }", "li content_tag(:b, 'x')", "link_to('/') { image_tag 'x.png', alt: '' }"
     accepts component.call("li helpers.link_to('x', '/')"), path: LinterSpecHelper::COMPONENT
   end
@@ -202,6 +206,12 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
       expect_offenses('tag-shadows-method', "# locals: (post:)\nh1 »title", path: 'app/views/posts/_post.html.rb')
     end
 
+    it 'says how to reach the method, also a helper of Rails' do
+      expect(lint("plain turbo_stream.remove('x')").first.hint)
+        .to eq('call the method as `self.turbo_stream`, or declare the local: `# locals: (turbo_stream:)`')
+      expect_clean("plain self.turbo_stream.remove('x')")
+    end
+
     it 'is a warning in a template, which may be given locals too' do
       expect(lint('h1 title').map(&:severity)).to eq([:warning])
       expect(lint('Render.new { h1 title }', path: 'x.rb').map(&:severity)).to eq([:error])
@@ -221,6 +231,10 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
   describe 'content-and-block' do
     finds 'content-and-block', "div(»'x') { span 'y' }", "div »@text, class: 'a' do\n  span 'y'\nend"
     accepts "div(class: 'x') { span 'y' }", 'h1(@title, &block)', "div(nil) { span 'y' }"
+
+    it 'leaves content that writes itself to output-as-argument: it needs no plain in the block' do
+      expect(lint("li(link_to('a', '/')) { span 'b' }").map(&:rule)).to eq(['output-as-argument'])
+    end
   end
 
   describe 'void-content' do
@@ -289,6 +303,11 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
           'div data: { a: 1 }, »data: { b: 2 }',
           "div 'class' => 'a', »class: 'b'"
     accepts "div class: 'a', id: 'b'", 'div data: { a: 1, b: { a: 2 } }', "div class: { id: @a }, id: 'x'"
+
+    it 'proposes an Array for class alone' do
+      expect(lint("div class: 'a', class: 'b'").first.hint).to eq("merge them: `class: ['a', 'b']`")
+      expect(lint("div id: 'a', id: 'b'").first.hint).to eq('merge them or drop one')
+    end
   end
 
   describe 'underscored-attribute' do
@@ -495,6 +514,13 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
             "@items.each { |item| li item, id: ('current' if item == @x) }",
             "@items.each { |item| if item == @x then li item, id: 'current' end }",
             "div id: 'a'\ntemplate { div id: 'a' }"
+  end
+
+  it 'names code of more than one line without quotes' do
+    { "component @a.fetch(1) {\n}" => '`component` inserts this value without escaping', "div { p 1; \"a\n\#{@b}\" }" => 'nothing writes this string',
+      "a 'x', href: params[\n:a]" => 'the user chooses this URL: it may be' }.each do |source, message|
+      expect(lint(source).first.message).to start_with(message)
+    end
   end
 
   describe 'img-alt' do

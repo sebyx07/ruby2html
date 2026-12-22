@@ -10,8 +10,9 @@ module Ruby2html
       WIDTH = 100
       BUILDERS = %w[s svg_builder].freeze # the block parameter of an svg
 
-      SVG_ELEMENTS = SVG::ELEMENTS.to_h { |name| [name.downcase, name.gsub(/[A-Z]/) { |char| "_#{char.downcase}" }] }.freeze
-      TAG_METHODS = Render::HTML5_TAGS.zip(Render::HTML5_TAGS.map { |tag| tag.tr('-', '_') }).to_h.freeze
+      # HTML reads names in any case, so they are looked up in lower case.
+      SVG_METHODS = SVG::TAG_METHODS.invert.transform_keys(&:downcase).freeze
+      TAG_METHODS = Render::TAG_METHODS.invert.freeze
 
       def initialize(source, code)
         @source = source
@@ -103,12 +104,12 @@ module Ruby2html
         def method_for(element)
           name = element.name
           if element.namespace == :svg
-            method = SVG_ELEMENTS[name.downcase]
+            method = SVG_METHODS[name.downcase]
             return ["#{@builder}.#{method}", []] if method
             return ['svg', [], svg_children?(element)] if name.casecmp?('svg')
           end
           method = TAG_METHODS[name.downcase]
-          return [method, []] if method
+          return [method.name, []] if method
 
           ['custom_element', [Literal::Text.new([name])]]
         end
@@ -292,7 +293,7 @@ module Ruby2html
           element.children.any? do |node|
             case node
             when Element
-              node.namespace == :svg && (SVG_ELEMENTS.key?(node.name.downcase) || node.name.casecmp?('svg') || svg_children?(node))
+              node.namespace == :svg && (SVG_METHODS.key?(node.name.downcase) || node.name.casecmp?('svg') || svg_children?(node))
             when Control then node.branches.any? { |_, nodes| svg_children?(Element.new(nil, [], nodes)) }
             end
           end

@@ -372,10 +372,11 @@ async function share(pane) {
 }
 
 // Fills the editor from the address. Whoever made the link wrote the code, so
-// it waits for the visitor. Returns whether there was a link.
+// it waits for the visitor. Chat programs cut links and add punctuation: a link
+// that can't be read says so, instead of opening the first example.
 async function openLink() {
-  const [, name, packed] = window.location.hash.match(/^#(write|convert)=([\w-]+)$/) ?? [];
-  if (!name) return false;
+  const [, name, packed] = window.location.hash.match(/^#(write|convert)=(.*)$/) ?? [];
+  if (!name) return;
 
   const pane = name === 'write' ? write : convert;
   select(name);
@@ -384,7 +385,6 @@ async function openLink() {
   } catch {
     hold(pane, '', 'This link is damaged or cut off, so there is no code to show.');
   }
-  return true;
 }
 
 async function copy(button, text, otherwise = 'Not copied') {

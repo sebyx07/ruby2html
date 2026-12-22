@@ -13,7 +13,7 @@ module Ruby2html
         end
 
         def on_call(call)
-          report(call) if call.scope.writer?(call.node)
+          report(call) if call.scope.writer?(call.node) || call.scope.builder_output?(call.node)
         end
 
         private

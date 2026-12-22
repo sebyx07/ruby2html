@@ -32,8 +32,9 @@ module Ruby2html
         'head' => %w[body], 'body' => [], 'html' => []
       }.freeze
 
-      def initialize(source, tags, code)
+      def initialize(source, tags, code, warnings = [])
         @source = source
+        @warnings = warnings
         @scanner = StringScanner.new(source.text)
         @tags = tags
         @next_tag = 0
@@ -200,9 +201,16 @@ module Ruby2html
               fail_at("<#{element.name}> is still open at #{ending} on line #{@source.line(offset)}", element.offset)
             end
             @open.pop
+            warn_self_closed(element) if element.html? && element.self_closing
             element.end_implied = !element.self_closing
             release_followers(element)
           end
+        end
+
+        def warn_self_closed(element)
+          name = element.name
+          @warnings << "line #{@source.line(element.offset)}: <#{name} /> is converted to an empty <#{name}>; " \
+                       "browsers ignore the slash and put what follows inside the <#{name}>"
         end
 
         # An element without an end tag ended where the first child that can't
@@ -331,6 +339,7 @@ module Ruby2html
           until @scanner.eos?
             if (tag = tag_here)
               break unless tag.output? && @code.role(tag) == :none
+              break if !name.empty? && @code.spaced?(tag) # `checked<%= ' disabled' if x %>`: the next attribute
 
               name << Code.new(take_tag)
             elsif (text = scan(name.empty? ? %r{=?[^\s/>=]*} : %r{[^\s/>=]+})) then name << Text.new(text)

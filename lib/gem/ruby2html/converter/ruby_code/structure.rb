@@ -8,15 +8,10 @@ module Ruby2html
       class Structure
         BRANCH = /\A\s*(?:else|elsif|when|in|rescue|ensure)\b/
 
-        # Form builder methods that return markup. In a form_with block they
-        # write themselves; any other builder method returns its value.
-        BUILDER_MARKUP = %i[
-          button check_box checkbox collection_check_boxes collection_checkboxes collection_radio_buttons collection_select
-          color_field date_field date_select datetime_field datetime_local_field datetime_select email_field fields fields_for
-          file_field grouped_collection_select hidden_field label month_field number_field password_field phone_field
-          radio_button range_field rich_text_area rich_textarea search_field select submit telephone_field text_area
-          text_field textarea time_field time_select time_zone_select url_field week_field weekday_select
-        ].freeze
+        # A variable is taken for a form builder by its name, or because one of
+        # the methods is called on it that nothing but a builder has.
+        BUILDER_NAME = /(?:\A|[_@])(?:f|ff|form|builder)\z/
+        BUILDER_METHODS = (Linter::Names::BUILDER_MARKUP - %i[button fields label select submit]).freeze
 
         # `x if y`, as opposed to `if y ... end` and `y ? x : z`
         def self.guard?(node)
@@ -52,6 +47,7 @@ module Ruby2html
           @owners = {}.compare_by_identity
           @conditions = {}.compare_by_identity
           @builder_calls = {}.compare_by_identity
+          @unsure_calls = {}.compare_by_identity
           @verbatim = {}.compare_by_identity
           @heredocs = {}.compare_by_identity
           @quotes = Hash.new { |hash, tag| hash[tag] = Edits.new(source) }.compare_by_identity
@@ -63,7 +59,7 @@ module Ruby2html
           @loops = []
           @uses = Hash.new { |hash, variable| hash[variable] = [] }
           @jumps = []
-          walk(definition.body, []) if definition.body
+          walk(definition.body, passed_builders(definition.body)) if definition.body
           pair_tags
         end
 
@@ -106,6 +102,13 @@ module Ruby2html
         # Whether a call is a form_with builder's and writes itself.
         def builder_call?(node)
           @builder_calls.key?(node)
+        end
+
+        # Whether a call either writes its markup or returns it: on a builder the
+        # template was given, which may be form_with's or another, or a method of
+        # form_with's builder that Rails doesn't have.
+        def unsure_call?(node)
+          @unsure_calls.key?(node)
         end
 
         # Whether a string in the tag spans lines, so indenting them would change it.
@@ -173,7 +176,24 @@ module Ruby2html
             ruby.force_encoding(Encoding::UTF_8)
           end
 
-          # +builders+: the names bound to a form_with builder here.
+          # The variables of the template's caller that seem to be form builders.
+          def passed_builders(node, found = {})
+            name = variable(node.receiver) if node.is_a?(Prism::CallNode) && Linter::Names::BUILDER_MARKUP.include?(node.name)
+            found[name] = :passed if name && (BUILDER_METHODS.include?(node.name) || BUILDER_NAME.match?(name))
+            node.compact_child_nodes.each { |child| passed_builders(child, found) }
+            found
+          end
+
+          # The name of a local variable, a local passed to the template, or an instance variable.
+          def variable(node)
+            case node
+            when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode then node.name
+            when Prism::CallNode then node.name if node.variable_call?
+            end
+          end
+
+          # +builders+: the names bound to a form builder here, with whose it is:
+          # :form_with or :passed.
           def walk(node, builders)
             case node
             when Prism::StatementsNode then node.body.each { |statement| record_statement(statement) }
@@ -223,24 +243,39 @@ module Ruby2html
           end
 
           def walk_call(node, builders)
-            receiver = node.receiver
-            if receiver.is_a?(Prism::LocalVariableReadNode) && builders.include?(receiver.name) &&
-               BUILDER_MARKUP.include?(node.name)
-              @builder_calls[node] = true
-            end
+            record_builder_call(node, builders[variable(node.receiver)])
             @bare_names << node.name if node.variable_call?
             node.compact_child_nodes.each do |child|
               walk(child, child.is_a?(Prism::BlockNode) ? block_builders(node, child, builders) : builders)
             end
           end
 
+          def record_builder_call(node, builder)
+            return if builder.nil?
+
+            if Linter::Names::BUILDER_MARKUP.include?(node.name)
+              (builder == :form_with ? @builder_calls : @unsure_calls)[node] = true
+            elsif !Linter::Names::BUILDER_READERS.include?(node.name) && (node.arguments || node.block)
+              @unsure_calls[node] = true
+            end
+          end
+
           def block_builders(call, block, builders)
             @locals.merge(block.locals)
-            builders -= block.locals
-            yields_builder = builder_call?(call) ? %i[fields fields_for].include?(call.name) : printed_form_with?(call)
-            parameters = block.parameters.parameters if yields_builder && block.parameters.is_a?(Prism::BlockParametersNode)
+            builders = builders.except(*block.locals)
+            yielded = yielded_builder(call)
+            parameters = block.parameters.parameters if yielded && block.parameters.is_a?(Prism::BlockParametersNode)
             first = parameters&.requireds&.first
-            first.is_a?(Prism::RequiredParameterNode) ? builders + [first.name] : builders
+            first.is_a?(Prism::RequiredParameterNode) ? builders.merge(first.name => yielded) : builders
+          end
+
+          def yielded_builder(call)
+            return :form_with if printed_form_with?(call)
+            return unless %i[fields fields_for].include?(call.name)
+
+            if builder_call?(call) then :form_with
+            elsif unsure_call?(call) then :passed
+            end
           end
 
           # Only the wrapped form_with yields a builder that writes itself, and

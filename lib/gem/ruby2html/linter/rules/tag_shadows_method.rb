@@ -34,7 +34,7 @@ module Ruby2html
 
             case call.scope.kind
             when :renderer then "rename the method, or call it on its object: `component = self` before the block, then `component.#{call.name}`"
-            when :template then "rename the method (in a component's template, call `self.#{call.name}`), or declare the local: `# locals: (#{call.name}:)`"
+            when :template then "call the method as `self.#{call.name}`, or declare the local: `# locals: (#{call.name}:)`"
             else "define `#{call.name}` in the component, or give the method another name"
             end
           end

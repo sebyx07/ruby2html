@@ -101,6 +101,11 @@ module Ruby2html
         @expressions.literal(tag)
       end
 
+      # Whether the tag may print text that starts with a space.
+      def spaced?(tag)
+        @expressions.spaced?(tag)
+      end
+
       # The arguments of `tag.attributes(...)`, in the form of #literal.
       def tag_attributes(tag)
         @expressions.tag_attributes(tag)

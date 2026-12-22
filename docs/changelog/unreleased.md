@@ -16,7 +16,7 @@ Rails:
 - `cache`, `cache_if` and `cache_unless` work in templates, components and `html` blocks, `concat` in templates and `html` blocks.
 - `Ruby2html.register_output_helper :turbo_frame_tag`: your own list of helpers that write themselves, as `link_to` does. The fields of a form builder that such a helper yields (`simple_form_for`) do too.
 - `Ruby2html::Component` works without Rails (`CardComponent.new(title: 'Hi').render_in`) and has `render?`, `yield` as another way to write `content`, `capture`, `content_for`, `provide`, `cache`, `cache_if` and `cache_unless`.
-- Generators: `rails g ruby2html:install` (`--agents` also tells coding agents about `llms.txt`) and `rails g ruby2html:component Card title body:text`. With `config.generators.template_engine :ruby2html`, which `install` sets, `rails g scaffold`, `controller`, `mailer`, `authentication` and `view_component:component` write `.html.rb` views.
+- Generators: `rails g ruby2html:install` (`--agents` also tells coding agents about `llms.txt`) and `rails g ruby2html:component Card title body:text`. With `config.generators.template_engine :ruby2html`, which `install` sets (in API-only apps for mailers alone), `rails g scaffold`, `controller`, `mailer`, `authentication` and `view_component:component` write `.html.rb` views.
 - `Ruby2html::TestHelpers` (`render_component`, `render_html`, `page`, `rendered`) for RSpec and Minitest, with or without Rails.
 - Click to source: with `config.ruby2html.source_locations = true` in development, hold Alt and click an element to open the template line that wrote it in your editor. It puts file names into the page, so an app with it on does not boot in production.
 

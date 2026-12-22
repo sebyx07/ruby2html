@@ -49,7 +49,9 @@ RSpec.describe Ruby2html::CLI do
     expect(run('--version')).to eq(0)
     expect(stdout.string.lines.uniq.size).to eq(1)
     implementation = Ruby2html.native? ? 'native: C extension' : 'pure Ruby'
-    expect(stdout.string).to include("ruby2html #{Ruby2html::VERSION} (#{implementation}", RUBY_ENGINE, RUBY_VERSION)
+    expect(stdout.string).to include("ruby2html #{Ruby2html::VERSION} (#{implementation}", "Ruby #{RUBY_VERSION}")
+    engine = RUBY_ENGINE == 'ruby' ? '; Ruby ' : "; #{RUBY_ENGINE} #{RUBY_ENGINE_VERSION}, Ruby "
+    expect(stdout.string).to include(engine)
   end
 
   describe 'render' do
@@ -94,7 +96,20 @@ RSpec.describe Ruby2html::CLI do
       expect(run('render')).to eq(2)
       expect(run('render', 'a', 'b')).to eq(2)
       expect(run('render', '-', '--nope')).to eq(2)
-      expect(stderr.string).to include('render takes one file', 'invalid option: --nope')
+      expect(stderr.string).to eq(<<~TEXT)
+        ruby2html render: it takes one file, or - for stdin (0 given)
+        Usage: ruby2html render FILE|- [--pretty]
+        ruby2html render: it takes one file, or - for stdin (2 given)
+        Usage: ruby2html render FILE|- [--pretty]
+        ruby2html render: invalid option: --nope
+        Usage: ruby2html render FILE|- [--pretty]
+      TEXT
+    end
+
+    it 'reports a file it cannot read without the names of C functions' do
+      Dir.mktmpdir { |dir| expect(run('render', dir)).to eq(1) }
+      expect(stderr.string).to match(/\Aruby2html render: \S.* - \S+\n\z/)
+      expect(stderr.string).not_to include('@')
     end
   end
 
@@ -134,15 +149,27 @@ RSpec.describe Ruby2html::CLI do
       expect(html).to start_with('<!DOCTYPE html>').and include('<div class="dialog">')
     end
 
-    it 'ends quietly when its reader has gone' do
-      Open3.popen3(*command, 'render', '-') do |stdin, stdout, stderr, process|
-        stdout.close
-        stdin.write("20_000.times { p 'a line of text' }")
-        stdin.close
-        expect(stderr.read).to eq('')
-        # TruffleRuby lets the signal end the process.
-        expect(process.value.exitstatus || Signal.signame(process.value.termsig)).to eq(0).or eq('PIPE')
+    { 'a little' => 'p 1', 'a lot' => "20_000.times { p 'a line of text' }" }.each do |much, code|
+      it "ends quietly when its reader has gone, with #{much} to print" do
+        Open3.popen3(*command, 'render', '-') do |stdin, stdout, stderr, process|
+          stdout.close
+          stdin.write(code)
+          stdin.close
+          expect(stderr.read).to eq('')
+          # TruffleRuby lets the signal end the process.
+          expect(process.value.exitstatus || Signal.signame(process.value.termsig)).to eq(0).or eq('PIPE')
+        end
       end
+    end
+
+    it 'reports output that cannot be written' do
+      skip 'no /dev/full' unless File.exist?('/dev/full')
+
+      reader, writer = IO.pipe
+      system(*command, 'help', out: '/dev/full', err: writer)
+      writer.close
+      expect(reader.read).to match(/\Aruby2html: No space left on device.*\n\z/)
+      expect($?.exitstatus).to eq(1)
     end
   end
 end

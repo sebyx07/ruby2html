@@ -27,14 +27,17 @@ module Ruby2html
       radialGradient rect script set stop style switch symbol text textPath title tspan use view
     ].freeze
 
+    TAG_METHODS = ELEMENTS.map { |element| element.gsub(/[A-Z]/) { |letter| "_#{letter.downcase}" }.to_sym }
+                          .zip(ELEMENTS).to_h.freeze # clip_path: 'clipPath'
+
     def initialize(renderer)
       @renderer = renderer
     end
 
-    ELEMENTS.each do |element|
+    TAG_METHODS.each do |name, element|
       class_eval(<<~RUBY, __FILE__, __LINE__ + 1)
         # frozen_string_literal: true
-        def #{element.gsub(/[A-Z]/) { |letter| "_#{letter.downcase}" }}(...)
+        def #{name}(...)
           @renderer.custom_element('#{element}', ...)
         end
       RUBY

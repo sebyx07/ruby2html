@@ -274,7 +274,49 @@ RSpec.describe Ruby2html::Converter, 'with ERB' do
         plain form_for(@post) { |f|
           plain f.submit('Go')
         }
-        p form.text_field(:title)
+        p do
+          plain form.text_field(:title)
+        end
+      RUBY
+    end
+
+    # That of form_with writes itself in a partial too, any other returns: `plain` does for both.
+    it 'takes a builder passed to the template for either kind' do
+      expect(convert(<<~ERB)).to eq(<<~RUBY)
+        <div><%= f.text_field :name %></div>
+        <% label = f.label(:name) %>
+        <%= f.fields_for :tags do |g| %><p><%= g.label :x %></p><% end %>
+        <p title="<%= f.object_name %>"><%= f.object.name %></p>
+        <p><%= item.label %></p><p><%= item.select(:a) %></p>
+        <p><%= @address.text_field :city %></p>
+      ERB
+        div do
+          plain f.text_field(:name)
+        end
+        label = capture { plain(f.label(:name)) }
+        plain f.fields_for(:tags) { |g|
+          p do
+            plain g.label(:x)
+          end
+        }
+        p f.object.name, title: f.object_name
+        p item.label
+        p item.select(:a)
+        p do
+          plain @address.text_field(:city)
+        end
+      RUBY
+      expect(convert('<%# locals: (form:) %><p><%= form.submit %></p>')).to end_with("p do\n  plain form.submit\nend\n")
+    end
+
+    it 'prints what a method it does not know returns, if it returns' do
+      expect(convert('<%= form_with model: @post do |f| %><p><%= f.rating :stars %></p><p><%= f.object_name %></p><% end %>')).to eq(<<~RUBY)
+        form_with model: @post do |f|
+          p do
+            plain f.rating(:stars)
+          end
+          p f.object_name
+        end
       RUBY
     end
   end
@@ -492,6 +534,8 @@ RSpec.describe Ruby2html::Converter, 'with ERB' do
     it_converts({
       '<input <%= "checked" if a %>>' => 'input checked: (true if a)',
       '<option<%= " selected" if a == b %>>c</option>' => "option 'c', selected: (true if a == b)",
+      '<table <%= :hidden if a %>></table>' => 'table hidden: (true if a)',
+      '<input checked<%= " disabled" if a %>>' => 'input checked: true, disabled: (true if a)',
       '<input <%= a ? "disabled" : "" %>>' => 'input disabled: (true if a)',
       '<input <%= a ? nil : "disabled" %>>' => 'input disabled: (true unless a)',
       '<input <%= \'checked="checked"\'.html_safe if a %>>' => "input checked: ('checked' if a)",
@@ -658,13 +702,15 @@ RSpec.describe Ruby2html::Converter, 'with ERB' do
       '<ul><li>a<% if b %><li>c<% end %></ul>' => 'line 1: add the missing </li>: a <% %> block inside it starts the next one',
       '<b <%= a %>></b>' =>
         "line 1: <%= %> prints attributes the converter can't see: write them as name=\"<%= value %>\" or with tag.attributes",
+      '<iframe seamless<%= " id=#{a}" if a %>></iframe>' => /\Aline 1: <%= %> prints attributes the converter can't see/,
+      '<iframe seamless<%= a ? " id=#{a}" : "" %>></iframe>' => /\Aline 1: <%= %> prints attributes the converter can't see/,
       '<b <% a.each do |b| %>c="d"<% end %>></b>' =>
         'line 1: only if, unless, elsif and else can be converted inside the tag: build the value first',
       '<b <% if a %>id="b"<% end %> id="c"></b>' => 'line 1: the attribute id is set twice, the first time on a condition',
       "<p>\n<%= a do %>" => /\Aline 2: the ERB is not valid Ruby: /,
       "<p>\n<% end %></p>" => /\Aline 2: the ERB is not valid Ruby: /,
       "\n<%= a" => 'line 2: <% is never closed',
-      '<%= a; b %>' => 'line 1: <%= %> with more than one statement',
+      '<%= a; b %>' => 'line 1: <%= %> with more than one statement: move all but the last into a <% %> before it',
       '<%= if a %>b<% end %>' => 'line 1: <%= %> around control flow: open the block with <% %>',
       '<% if a %>b<% end; if c %>d<% end %>' =>
         'line 1: this tag ends one block and starts another: split it into two tags',

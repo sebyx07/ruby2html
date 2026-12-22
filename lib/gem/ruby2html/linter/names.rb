@@ -10,7 +10,7 @@ module Ruby2html
       private_class_method :set
 
       # Helpers that write their markup into the output and return nil.
-      WRITERS = set('link_to button_to image_tag form_with render')
+      WRITERS = (Render::OUTPUT_HELPERS + [:render]).to_set.freeze
       # The ones above plus those that write but are not markup of their own.
       OUTPUT = (WRITERS + set('cache cache_if cache_unless concat')).freeze
       # Helpers whose block is captured: what the block returns counts only when
@@ -78,6 +78,14 @@ module Ruby2html
       # Their block runs on another self (or later): not this region's code.
       FOREIGN_BLOCKS = set('instance_eval instance_exec class_eval module_eval class_exec define_method define_singleton_method')
 
+      # FormBuilder methods that return markup. Those of form_with's builder write it themselves.
+      BUILDER_MARKUP = set(<<~NAMES)
+        button check_box checkbox collection_check_boxes collection_checkboxes collection_radio_buttons collection_select
+        color_field date_field date_select datetime_field datetime_local_field datetime_select email_field fields fields_for
+        file_field grouped_collection_select hidden_field label month_field number_field password_field phone_field
+        radio_button range_field rich_text_area rich_textarea search_field select submit telephone_field text_area
+        text_field textarea time_field time_select time_zone_select url_field week_field weekday_select
+      NAMES
       # FormBuilder methods that return a value instead of a field.
       BUILDER_READERS = set('object object_name field_id field_name index options multipart multipart? emitted_hidden_id?')
     end

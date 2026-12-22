@@ -35,7 +35,9 @@ module Ruby2html
         failure("#{e.message}\n#{USAGE}")
       rescue Errno::EPIPE # stdout is closed: CLI's to handle
         raise
-      rescue LoadError, SystemCallError => e
+      rescue SystemCallError => e
+        failure(e.message.sub(CLI::C_FUNCTION, ''))
+      rescue LoadError => e
         failure(e.message)
       end
 

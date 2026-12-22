@@ -9,7 +9,7 @@ module Ruby2html
         rule 'lost-text', :error, 'a string or variable that nothing writes, such as a last value after other output'
 
         # A call for its effect, not for a value to show.
-        ACTIONS = %i[call render render_in render_into draw show next pop shift clear save touch reload yield_self].freeze
+        ACTIONS = /\A(?:render.*|call|draw|show|next|pop|shift|clear|save|touch|reload|yield_self)\z/
 
         def on_dropped(node, _scope)
           return unless value?(node)
@@ -43,13 +43,13 @@ module Ruby2html
           def describe(node)
             case node
             when Prism::StringNode, Prism::InterpolatedStringNode then 'this string'
-            else "`#{source(node, 'this value')}`"
+            else quoted(node, 'this value')
             end
           end
 
           def reader?(call)
             node = call.node
-            return false unless node.arguments.nil? && node.block.nil? && node.name.match?(/\A[a-z]\w*\z/) && !ACTIONS.include?(node.name)
+            return false unless node.arguments.nil? && node.block.nil? && node.name.match?(/\A[a-z]\w*\z/) && !ACTIONS.match?(node.name)
             return false if Names::PURE.include?(node.name) # lost-output
 
             node.receiver.is_a?(Prism::InstanceVariableReadNode) || call.scope.element?(node.receiver)

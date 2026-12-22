@@ -81,6 +81,20 @@ LinterSpecHelper.describe Ruby2html::Linter::Command do
       run('x/a.html.rb', 'y', 'x/a.html.rb', 'd.html.erb')
       expect(reported).to eq(['x/a.html.rb:1:1', 'y/c.html.rb:1:1'])
     end
+
+    it 'follows a symbolic link it is given, but none inside a directory' do
+      write('real/a.html.rb' => offense)
+      begin
+        File.symlink('real', 'link')
+        File.symlink('.', 'real/loop')
+      rescue NotImplementedError, SystemCallError
+        skip 'no symbolic links here'
+      end
+      run('link')
+      expect(reported).to eq(['link/a.html.rb:1:1'])
+      run
+      expect(reported).to eq(['real/a.html.rb:1:1'])
+    end
   end
 
   describe 'across files' do
@@ -204,6 +218,14 @@ LinterSpecHelper.describe Ruby2html::Linter::Command do
   end
 
   describe 'formats' do
+    it 'prints a file name that the locale left in another encoding' do
+      %w[text json github].each do |format|
+        write('é.html.rb' => "t('é')")
+        expect(run('é.html.rb'.b, '--format', format)).to eq(1)
+        expect(stdout.string).to include('é.html.rb', "t('é')")
+      end
+    end
+
     it 'prints JSON' do
       write('app/a.html.rb' => "t('.é')")
       expect(run('--format', 'json')).to eq(1)

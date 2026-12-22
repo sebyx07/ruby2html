@@ -127,7 +127,7 @@ Ruby2html.escape_html(%q(<'&">))                                     # => "&lt;&
 - `bundle exec ruby2html lint` checks `app/` for the pitfalls below; run it after editing templates. `--format text|json|github`, `--only`/`--except rule,rule`, `--output-helper name`, `--fail-level error|warning|info` (default `warning`), `--list-rules`. Exceptions: `# ruby2html:disable unsafe-html -- why` on the line or alone above it, `# ruby2html:disable-file rule`.
 - `ruby2html convert app/views/posts/index.html.erb` prints the ruby2html version; `ruby2html convert app/views --write` writes `x.html.rb` beside each file (`--force` overwrites, `--delete` removes the original); `--check` only reports, `--stdout` prints several files. Rails keeps rendering the `.erb` file while both exist. What cannot be converted faithfully is reported with its line.
 - Both need Prism for Ruby code (Ruby >= 3.3, or the `prism` gem). `ruby2html render file.rb` prints the HTML of a file without Rails (`--pretty` indents it). Exit codes: 0 fine, 1 offenses or a file that failed, 2 wrong usage or a file that does not exist (nothing was done).
-- `rails g ruby2html:install` makes ruby2html the template engine of `rails g scaffold/controller/mailer/authentication` and adds `ApplicationComponent` (`--agents`: also a pointer to this file in `AGENTS.md`); `rails g ruby2html:component Admin::Card title body:text` writes a component and its test.
+- `rails g ruby2html:install` makes ruby2html the template engine of `rails g scaffold/controller/mailer/authentication` and adds `ApplicationComponent` (`--agents`: also a pointer to this file in `AGENTS.md`); in an API-only app it applies to mailers, and in an engine add `config.generators.template_engine :ruby2html` to its `engine.rb` instead; `rails g ruby2html:component Admin::Card title body:text` writes a component and its test.
 - Tests: `include Ruby2html::TestHelpers`; `render_component(CardComponent.new(title: 'Hi')) { p 'Body' }` and `render_html { link_to user.name, user }` return the HTML; then `page.assert_selector 'h2', text: 'Hi'` (Capybara) or `rendered.at_css('h2')` (Nokogiri). Stub helpers on `view_context`; in a view test they use the test's own `view`.
 - Click to source, in `config/environments/development.rb`: `config.ruby2html.source_locations = true`. Hold Alt and click an element to open its template line. Editor: `config.ruby2html.editor_url = 'idea://open?file=%{path}&line=%{line}'`, else `RAILS_EDITOR` or `EDITOR` (Rails 8.1+), else VS Code. It writes file names into the page: the app does not boot with it in production, and a development server that others can reach should not use it.
 
@@ -141,7 +141,7 @@ Ruby2html.escape_html(%q(<'&">))                                     # => "&lt;&
 | `div raw_html` (escaped) | `plain sanitize(raw_html)`, or `.html_safe` if trusted |
 | `button 'X', aria_label: 'Close'` | `button 'X', aria: { label: 'Close' }` |
 | `div 'a', 'b'` | `div { plain 'a'; plain 'b' }` |
-| `li link_to('Home', '/')` (the link lands before the `<li>`) | `li { link_to 'Home', '/' }` |
+| `li link_to('Home', '/')`, `div f.label(:name)` in `form_with` (the link lands before the `<li>`) | `li { link_to 'Home', '/' }`, `div { f.label :name }` |
 | `self.div` in a template | `div` |
 | `component user_input` | `plain user_input` |
 | `script 'if (a < b) {}'` (escaped: `&lt;`) | `plain javascript_tag('if (a < b) {}')` |

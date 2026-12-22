@@ -12,7 +12,8 @@ module Ruby2html
           repeated = repeated(call.attributes)
           repeated = repeated(call.rendered_attributes) if repeated.empty?
           repeated.each do |attribute|
-            add(attribute.key, "`#{attribute.name}` is given twice: only one of them takes effect", "merge them, e.g. `class: ['a', 'b']`")
+            hint = attribute.name == 'class' ? "merge them: `class: ['a', 'b']`" : 'merge them or drop one'
+            add(attribute.key, "`#{attribute.name}` is given twice: only one of them takes effect", hint)
           end
         end
 

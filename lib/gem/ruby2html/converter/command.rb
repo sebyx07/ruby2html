@@ -54,7 +54,8 @@ module Ruby2html
         # Where the code goes: :stdout, :write or :check.
         def output_for(paths)
           raise OptionParser::MissingArgument, 'a file, a directory or - for stdin' if paths.empty?
-          raise OptionParser::InvalidOption, 'only makes sense with --write' if (@options.delete || @options.force) && @options.output != :write
+          needs_write = @options.delete ? '--delete' : ('--force' if @options.force)
+          raise OptionParser::InvalidOption, "#{needs_write} only makes sense with --write" if needs_write && @options.output != :write
           raise OptionParser::InvalidArgument, '- (stdin) can only be converted to stdout' if paths.include?('-') && @options.output == :write
           return @options.output if @options.output
           return :stdout if paths.size == 1 && !File.directory?(paths.first)
@@ -81,7 +82,7 @@ module Ruby2html
         rescue Errno::EPIPE
           raise
         rescue SystemCallError => e
-          failure(path, e.message)
+          failure(path, e.message.sub(CLI::C_FUNCTION, ''))
         rescue Error => e
           failure("#{path == '-' ? 'stdin' : path}:#{e.line}", e.reason)
         else

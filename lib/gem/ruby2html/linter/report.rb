@@ -20,7 +20,7 @@ module Ruby2html
       DIRECTIVE = /\#\s*ruby2html:disable(?<file>-file)?(?![\w-])[ \t]*(?<ids>[a-z][a-z-]*(?:\s*,\s*[a-z][a-z-]*)*)?/
 
       def initialize(path, source, comments)
-        @path = path
+        @path = path.dup.force_encoding(Encoding::UTF_8).scrub('?') # to print: with LC_ALL=C it is in another encoding
         @lines = source.lines
         @offenses = []
         @file_rules = []

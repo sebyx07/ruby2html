@@ -12,11 +12,11 @@ module Ruby2html
       # its value (see #rewrite).
       class Expressions
         # Helpers that write themselves in a template and return nil.
-        WRITERS = %i[link_to button_to image_tag form_with render].to_set.freeze
+        WRITERS = (Render::OUTPUT_HELPERS + [:render]).to_set.freeze
         # These do so in ERB as well, so the view's own version is the same.
         STATEMENTS = %i[content_for provide cache cache_if cache_unless concat].to_set.freeze
         # Bare calls that mean ruby2html's own method in a template.
-        TAKEN = (Render::HTML5_TAGS.map { |tag| tag.tr('-', '_').to_sym } + Render::DSL_METHODS).to_set.freeze
+        TAKEN = (Render::TAG_METHODS.keys + Render::DSL_METHODS).to_set.freeze
         ERB_BUFFER = %i[output_buffer safe_concat].freeze
         # Loops that return a collection.
         LOOPS = %i[each each_with_index each_pair each_slice each_cons each_with_object map].freeze
@@ -65,7 +65,7 @@ module Ruby2html
           return if node.nil? || tag.kind == :raw || !@structure.opened(tag).empty? || dsl_block(node)
 
           node = unwrap(node)
-          return if Structure.guard?(node) || leaves(node).any? { |leaf| writes?(leaf) }
+          return if Structure.guard?(node) || leaves(node).any? { |leaf| may_write?(leaf) }
 
           text(tag, *value_of(tag, node)) if simple?(node) || node.is_a?(Prism::YieldNode)
         end
@@ -159,6 +159,11 @@ module Ruby2html
           [text, keyword, condition_code(tag, condition, rewrite_edits(tag))] if text
         end
 
+        def spaced?(tag)
+          node = printed_node(tag)
+          !node.nil? && leading_texts(node).any? { |text| text.match?(/\A\s/) }
+        end
+
         def tag_attributes(tag)
           node = printed_node(tag)
           guard = node if Structure.guard?(node)
@@ -185,7 +190,7 @@ module Ruby2html
           # The one expression of an output tag; nil when it has none.
           def printed_node(tag)
             statements = @structure.statements(tag)
-            raise @source.error('<%= %> with more than one statement', tag.from) if statements.size > 1
+            raise @source.error('<%= %> with more than one statement: move all but the last into a <% %> before it', tag.from) if statements.size > 1
 
             opened = @structure.opened(tag)
             unless opened.all? { |node| node.is_a?(Prism::BlockNode) }
@@ -250,7 +255,7 @@ module Ruby2html
               next edits if dsl_block(node)
 
               leaves = leaves(node)
-              edits += rewrite(node, leaves.select { |leaf| writes?(leaf) })
+              edits += rewrite(node, leaves.select { |leaf| may_write?(leaf) })
               leaves.reject { |leaf| writes?(leaf) }.reduce(edits) { |all, leaf| all + as_argument(leaf) }
             end
           end
@@ -272,7 +277,7 @@ module Ruby2html
             return [node] unless Structure.ternary?(node)
 
             leaves = [node.statements.body.first, else_statement(node)].flat_map { |branch| leaves(branch) }
-            leaves.any? { |leaf| writes?(leaf) } ? leaves : [node]
+            leaves.any? { |leaf| may_write?(leaf) } ? leaves : [node]
           end
 
           def else_statement(ternary)
@@ -288,6 +293,11 @@ module Ruby2html
             # `content_for :title` alone reads the content
             STATEMENTS.include?(node.name) &&
               (node.name != :content_for || !node.block.nil? || (node.arguments && node.arguments.arguments.size > 1))
+          end
+
+          # The same for a call that perhaps does; `plain` before it is right either way.
+          def may_write?(node)
+            writes?(node) || @structure.unsure_call?(node)
           end
 
           # --- the calls inside an expression ---
@@ -322,7 +332,7 @@ module Ruby2html
             return [] if !block.is_a?(Prism::BlockNode) || @structure.spans_tags?(block)
             return [] unless block.body.is_a?(Prism::StatementsNode) && block.body.body.size == 1
 
-            leaves(block.body.body.first).select { |leaf| writes?(leaf) }
+            leaves(block.body.body.first).select { |leaf| may_write?(leaf) }
           end
 
           def return_value(node, edits)
@@ -330,6 +340,9 @@ module Ruby2html
             if @structure.builder_call?(node)
               edits.insert(@structure.from(node), 'capture { ')
               edits.insert(@structure.to(node), ' }')
+            elsif @structure.unsure_call?(node) && Linter::Names::BUILDER_MARKUP.include?(node.name)
+              edits.insert(@structure.from(node), 'capture { plain(')
+              edits.insert(@structure.to(node), ') }')
             elsif node.variable_call? && TAKEN.include?(node.name)
               bare_name(node, edits)
             elsif node.receiver.nil? && (WRITERS.include?(node.name) || TAKEN.include?(node.name))
@@ -458,11 +471,26 @@ module Ruby2html
           # What ERB prints for a string literal: escaped unless it is raw.
           def literal_text(node, raw)
             case node
-            when Prism::StringNode then raw ? node.unescaped : Ruby2html.escape_html(node.unescaped)
+            when Prism::StringNode, Prism::SymbolNode then raw ? node.unescaped : Ruby2html.escape_html(node.unescaped)
             when Prism::NilNode then ''
             when Prism::CallNode
               argument = raw_argument(node)
               literal_text(argument, true) if argument
+            end
+          end
+
+          # What the strings a tag may print start with, as in `" id=#{x}" if x`.
+          def leading_texts(node)
+            node = unwrap(node)
+            case node
+            when Prism::StringNode then [node.unescaped]
+            when Prism::InterpolatedStringNode then leading_texts(node.parts.first)
+            when Prism::AndNode then leading_texts(node.right)
+            else
+              return leading_texts(node.statements.body.first) if Structure.guard?(node)
+              return [] unless Structure.ternary?(node)
+
+              leading_texts(node.statements.body.first) + leading_texts(else_statement(node))
             end
           end
 

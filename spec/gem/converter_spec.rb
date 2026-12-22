@@ -61,6 +61,12 @@ RSpec.describe Ruby2html::Converter do
       expect(render('<div><span/>a</div>')).to eq('<div><span></span>a</div>')
     end
 
+    it 'warns about it: a browser takes what follows into the element' do
+      converter = described_class.new("<p>\n<i class=\"icon\" /> Save <br /><svg><path /></svg><b/>a</b></p>", erb: false)
+      converter.convert
+      expect(converter.warnings).to eq(['line 2: <i /> is converted to an empty <i>; browsers ignore the slash and put what follows inside the <i>'])
+    end
+
     it 'follows HTML where a self-closed element does have an end tag' do
       expect(render('<div><span/>a</span></div>')).to eq('<div><span>a</span></div>')
     end

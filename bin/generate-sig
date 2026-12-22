@@ -236,15 +236,14 @@ def method_sig(name, tag, table, link, void: false, block: '()')
 end
 
 def html_methods
-  Ruby2html::Render::HTML5_TAGS.sort.map do |tag|
-    method_sig(tag.tr('-', '_'), tag, HTML, HTML_LINKS.fetch(tag, "#{MDN}/HTML/Reference/Elements/#{tag}"),
+  Ruby2html::Render::TAG_METHODS.sort_by(&:last).map do |name, tag|
+    method_sig(name, tag, HTML, HTML_LINKS.fetch(tag, "#{MDN}/HTML/Reference/Elements/#{tag}"),
                void: Ruby2html::Render::VOID_ELEMENTS.include?(tag), block: tag == 'svg' ? '(SVG svg)' : '()')
   end
 end
 
 def svg_methods
-  (Ruby2html::SVG::ELEMENTS + ['svg']).sort.map do |element|
-    name = element.gsub(/[A-Z]/) { |letter| "_#{letter.downcase}" }
+  { svg: 'svg', **Ruby2html::SVG::TAG_METHODS }.sort_by(&:last).map do |name, element|
     method_sig(name, element, SVG, "#{MDN}/SVG/Reference/Element/#{element}", block: element == 'svg' ? '(SVG svg)' : '()')
   end
 end

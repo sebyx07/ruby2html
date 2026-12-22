@@ -114,5 +114,26 @@ RSpec.describe 'template_engine :ruby2html' do
     ensure
       Object.send(:remove_const, :BadgeComponent) if Object.const_defined?(:BadgeComponent, false)
     end
+
+    def generate_badge(*options)
+      skip 'view_component < 4 names its generators differently' if ViewComponent::VERSION::MAJOR < 4
+
+      generate('view_component:component', 'Badge', '--template-engine=ruby2html', '--no-test-framework', *options)
+      load path('app/components/badge_component.rb')
+      ApplicationController.render(BadgeComponent.new, layout: false)
+    ensure
+      Object.send(:remove_const, :BadgeComponent) if Object.const_defined?(:BadgeComponent, false)
+    end
+
+    it 'does not inherit from the ApplicationComponent of ruby2html:install, which ignores templates' do
+      stub_const('ApplicationComponent', Class.new(Ruby2html::Component))
+      expect(generate_badge).to eq('<div>Add Badge template here</div>')
+      expect(read('app/components/badge_component.rb')).to include('class BadgeComponent < ViewComponent::Base')
+    end
+
+    it 'writes the inline template as ruby2html code' do
+      expect(generate_badge('--inline')).to eq('<div>Add Badge template here</div>')
+      expect(generated_files).to eq(%w[app/components/badge_component.rb])
+    end
   end
 end

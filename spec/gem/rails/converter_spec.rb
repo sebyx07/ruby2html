@@ -190,6 +190,22 @@ RSpec.describe Ruby2html::Converter do
     it("renders #{name} as ERB does") { expect_same_page(source) }
   end
 
+  it 'gives a builder passed to a partial the same form, whichever of the two files is converted' do
+    needs_prism
+    erb = {
+      'spec/show.html.erb' => "<%= form_with url: '/' do |f| %><section><%= render 'spec/fields', f: f %></section>" \
+                              "<%= f.fields_for :a do |g| %><%= render 'spec/fields', f: g %><% end %><% end %>",
+      'spec/_fields.html.erb' => '<div class="field"><%= f.text_field :name %></div><% x = f.label(:b) %><i><%= x %></i>' \
+                                 '<%= content_tag :b, f.label(:c) %><p><%= f.object_name %></p>'
+    }
+    ruby = erb.to_h { |path, source| [path.sub('.erb', '.rb'), described_class.convert(source, partial: path.include?('_'))] }
+    page = normalize(render_template(erb))
+    expect(page).to match(%r{<div class="field"><input[^>]*></div><i><label[^>]*>B</label></i><b><label[^>]*>C</label></b>})
+    [ruby, erb.first(1).to_h.merge(ruby.drop(1).to_h), ruby.first(1).to_h.merge(erb.drop(1).to_h)].each do |templates|
+      expect(normalize(render_template(templates))).to eq(page)
+    end
+  end
+
   it 'uses the locals of a partial and the helpers of a view' do
     needs_prism
     source = "<h2><%= title %></h2><%= render 'spec/card', text: title %>"

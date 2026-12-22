@@ -35,6 +35,23 @@ RSpec.describe 'ruby2html:install' do
     expect(stack.map(&:klass)).to eq([Ruby2html::HtmlBeautifierMiddleware])
   end
 
+  # They have no views but those of their mailers, and Rails sets the engine for these.
+  it 'is the template engine of the mailers alone in an API-only app' do
+    allow(Rails.application.config).to receive(:api_only).and_return(true)
+    generate('ruby2html:install')
+    config = Rails::Configuration::Generators.new
+    allow(Rails.application.config).to receive(:generators).and_return(config)
+    load path(initializer)
+    expect(config.options[:mailer]).to eq(template_engine: :ruby2html)
+    expect(config.options[:rails]).not_to include(:template_engine)
+  end
+
+  it 'explains what to do in an engine, whose generators do not read an initializer' do
+    stub_const('ENGINE_PATH', '/shop/lib/shop/engine.rb')
+    expect(generate('ruby2html:install')).to include('config.generators.template_engine :ruby2html', 'engine.rb')
+    expect(generated_files).to be_empty
+  end
+
   it 'changes nothing when run again, not even files edited since' do
     generate('ruby2html:install', '--agents')
     write(initializer, "# edited\n")
@@ -56,6 +73,9 @@ RSpec.describe 'ruby2html:install' do
     it "creates AGENTS.md with the README's instructions" do
       generate('ruby2html:install', '--agents')
       expect(read('AGENTS.md')).to eq(instructions)
+
+      generate('ruby2html:install', '--agents', behavior: :revoke)
+      expect(generated_files).not_to include('AGENTS.md')
     end
 
     it 'appends to the file the app has' do

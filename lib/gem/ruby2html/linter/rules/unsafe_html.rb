@@ -13,7 +13,7 @@ module Ruby2html
           value = unescaped_value(call)
           return if value.nil? || call.scope.values.safe_html?(value)
 
-          add(call.location, "`#{call.name}` inserts `#{source(value, 'this value')}` without escaping: XSS if a user can influence it",
+          add(call.location, "`#{call.name}` inserts #{quoted(value, 'this value')} without escaping: XSS if a user can influence it",
               "escape it with `plain`, allow some HTML with `plain sanitize(#{source(value)})`, or disable the rule on this line once checked")
         end
 
