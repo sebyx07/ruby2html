@@ -4,7 +4,7 @@ Weekly checkup, Mondays 03:00 UTC, fired by `schedules: release-due` in `.dz/mai
 
 ## Judge
 
-Read the window's commits, their diffs and `## [Unreleased]`, then ask: does someone using the gem get something from a release now?
+Read the window's commits, their diffs and `docs/changelog/unreleased.md`, then ask: does someone using the gem get something from a release now?
 
 - Usually yes: a fix they can hit, a feature they can use, a dependency change that reaches what they install.
 - Usually no: a run of dev-dependency or CI bumps. With nothing for users, skip the week: no empty release.
@@ -21,7 +21,7 @@ The one off-cycle release: a merged fix for a **published** advisory from a firs
 
 ```bash
 last=$(git describe --tags --abbrev=0 --match 'v[0-9]*' origin/main)
-git log --format='%h %cI %s' "$last"..origin/main -- 'lib/gem/**' 'ext/ruby2html/*.c' 'ext/ruby2html/*.h' 'ext/ruby2html/extconf.rb' 'ext/java/*.java' ruby2html.gemspec
+git log --format='%h %cI %s' "$last"..origin/main -- 'lib/gem/**' 'ext/ruby2html/*.c' 'ext/ruby2html/*.h' 'ext/ruby2html/extconf.rb' 'ext/java/*.java' 'exe/**' 'sig/**' ruby2html.gemspec
 ```
 
 Those paths are what `ruby2html.gemspec` ships. README, LICENSE, CHANGELOG, specs, CI, the demo app,
@@ -32,17 +32,17 @@ benchmarks and docs ship nothing on their own.
 | empty | nothing |
 | `Ruby2html::VERSION` already ahead of `$last` | nothing: a release is in flight (`release.yml`) |
 | the oldest shipping commit is under 24 h old | usually nothing: next week's checkup sees it |
-| a **breaking** change under `## [Unreleased]` | no release PR: a major is the owner's. If no open issue says a major is pending, file one, for the owner, with no release steps |
+| a **breaking** change in `docs/changelog/unreleased.md` | no release PR: a major is the owner's. If no open issue says a major is pending, file one, for the owner, with no release steps |
 | otherwise | judge it above; when a release is needed, one PR, **release: `<next>`** |
 
-`<next>`: `### Added` under `## [Unreleased]` → minor; anything else → patch.
+`<next>`: `## Added` in `docs/changelog/unreleased.md` → minor; anything else → patch.
 
 ## The release PR, when a release is needed
 
 1. Re-check the window on fresh `main`; still needed, or stop.
-2. `## [Unreleased]` empty (a Dependabot-only window)? Add a `### Changed` line per change that ships.
-3. Bump `lib/gem/ruby2html/version.rb`; move `## [Unreleased]` under `## [<next>] - <today>`
-   (keep an empty `## [Unreleased]` above it) and add the `[<next>]` link at the bottom.
+2. `docs/changelog/unreleased.md` empty (a Dependabot-only window)? Add a line under `## Changed` per change that ships.
+3. `bin/prepare-release <next> 'one line for CHANGELOG.md'`: version, changelog page, index row and
+   issue-template placeholder.
 4. `bin/check` (repo guards, audit, compile, RuboCop, full RSpec, Brakeman, `rake smoke`). Exit 75 is a missing environment, not a result: `bin/setup`, then rerun.
 5. One PR titled `release: <next>`, nothing else in it. It merges on green like any PR.
 6. Merging it is the release: `release.yml` sees the version change on `main`, publishes the gem,

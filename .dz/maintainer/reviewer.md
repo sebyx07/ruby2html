@@ -43,7 +43,7 @@ a failed build, `RUBY2HTML_DISABLE_EXT=1`), and the JRuby Java escaper
 - `RSTRING_PTR(buf)` held across anything that can grow `buf`, or manual `rb_str_set_len`
   arithmetic instead of `buffer.h` (`r2h_buf_reserve` / commit).
 - New warnings under `-Wall -Wextra`, or code that is not gnu99.
-- A tag table change past 200 tags (`R2H_MAX_TAGS`) or a 32-char name without the matching C change.
+- A tag table change past 200 tags (`R2H_MAX_TAGS`) or a 64-char name without the matching C change.
 
 **Performance**
 - A cache keyed by `Object#hash` (collisions render another input's output; the old
@@ -56,7 +56,7 @@ a failed build, `RUBY2HTML_DISABLE_EXT=1`), and the JRuby Java escaper
 - `TemplateCompiler` inserting a newline (template line numbers must stay correct), or rewriting
   inside `def` / `class` / `module` bodies, explicit-receiver calls or `Render.new { }` blocks.
 - A public `Render` method whose name is a tag name (`Render#output` once hid `<output>`).
-- `capture` / `content_for` / `provide` in compiled templates bypassing `TemplateHelpers`.
+- `capture` / `content_for` / `provide` in compiled templates bypassing `OutputBridge`.
 - `require 'ruby2html'` made heavier: Prism, the ERB engine and `htmlbeautifier` stay lazy;
   `lib/gem/ruby2html.rb` eager-loads only `version` and `render`.
 
@@ -64,14 +64,14 @@ a failed build, `RUBY2HTML_DISABLE_EXT=1`), and the JRuby Java escaper
 - A breaking change to the public API (`Render.new(ctx, &blk)`, `#render`, `#plain`,
   `#component`, tag methods, `Ruby2html.escape_html`, `Ruby2html.native?`,
   `Ruby2html::Component`, `RailsHelper#html`, `ComponentHelper#html`, the `.rb` handler,
-  `HtmlBeautifierMiddleware`) without a CHANGELOG "Upgrading to 2.0" entry and a major bump; it
+  `HtmlBeautifierMiddleware`) without an "Upgrading" section in the changelog and a major bump; it
   escalates to the owner rather than merging.
 - A runtime dependency added to `ruby2html.gemspec`.
 - A committed build artifact: `lib/ruby2html/*.so`, `*.jar`, `*.class`, `tmp/`, `pkg/`, `*.gem`,
   `log/`.
 - A release by hand: a `v*` tag, `rake release`, `gem push`. Merging a `version.rb` bump to
-  `main` is the release; a release PR changes only the version, CHANGELOG and its link.
-- A user-visible change with no `## [Unreleased]` CHANGELOG line, or a behaviour change that
+  `main` is the release; a release PR changes only what `bin/prepare-release` writes.
+- A user-visible change with no line in `docs/changelog/unreleased.md`, or a behaviour change that
   leaves `llms.txt` (the one user reference) stale.
 - Hardcoded version lists or benchmark numbers in docs; they point at the CI matrix,
   `.ruby-version`, the lockfiles and the benchmark workflow.

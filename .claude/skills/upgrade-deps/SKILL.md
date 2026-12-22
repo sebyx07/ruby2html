@@ -7,7 +7,7 @@ description: Upgrade ruby2html's development/demo dependencies (Rails, view_comp
 
 Patch and minor updates arrive as grouped Dependabot PRs (weekly, 14-day cooldown) that the maintainer agent reviews and merges on a green `CI OK`; there is no auto-merge workflow. This skill is for what is left: **major-version** bumps (a grouped bump that failed, or a manual upgrade). Do not pin or list versions in docs; the lockfiles are the record.
 
-The `Gemfile` serves the demo app and specs; the gem's only runtime dependency is in `ruby2html.gemspec` (keep it minimal; `htmlbeautifier` is optional at runtime via the middleware's lazy require). Do not add runtime dependencies to the gemspec while upgrading.
+The `Gemfile` serves the demo app and specs; the gem has no runtime dependency, and an upgrade must not add one to `ruby2html.gemspec` (`htmlbeautifier` is optional, required lazily by the middleware).
 
 ## Steps
 
@@ -19,9 +19,9 @@ The `Gemfile` serves the demo app and specs; the gem's only runtime dependency i
    - test: `rspec-rails`, `capybara`, `benchmark-ips`, `faker`
    - tooling: `rubocop-rails_config`, `lefthook`, `brakeman`, `rake-compiler`
    Edit constraints in `Gemfile`, then `bundle update <gems> --conservative`. Check `gemfiles/*.gemfile` (CI matrix gemfiles, e.g. per Rails line, and `standalone.gemfile`) for constraints that need the same change; add a gemfile for a new Rails major. For Ruby: update `.ruby-version` (most CI jobs use it); the Ruby matrix itself is generated.
-4. After each group: `bundle exec rake compile`, `CI=1 bundle exec rspec`, `RUBY2HTML_DISABLE_EXT=1 bundle exec rspec spec/gem`, `bundle exec rubocop` (new cops: autocorrect only safe ones, review the diff), `bin/brakeman --no-pager`, `bundle exec rake smoke`. Fix breakages in the demo app (`app/`, `config/`) or specs; touch `lib/gem/` only for genuine compatibility fixes and note them in CHANGELOG.
+4. After each group: `bundle exec rake compile`, `CI=1 bundle exec rspec`, `RUBY2HTML_DISABLE_EXT=1 bundle exec rspec spec/gem`, `bundle exec rubocop` (new cops: autocorrect only safe ones, review the diff), `bin/brakeman --no-pager`, `bundle exec rake smoke`. Fix breakages in the demo app (`app/`, `config/`) or specs; touch `lib/gem/` only for genuine compatibility fixes and note them in `docs/changelog/unreleased.md`.
 5. Framework/view-layer upgrades: rerun benchmarks (`bundle exec rake bench`; and `bundle exec rspec spec/benchmarks/` if Rails/ViewComponent/Phlex changed, ~6 min) and compare with the baseline. Report regressions; README tables only change on request.
-6. Report: table of gem old → new, breakages fixed, test/benchmark results. CHANGELOG `### Changed` only if the gem's supported Ruby/Rails range or behavior changed.
+6. Report: table of gem old → new, breakages fixed, test/benchmark results. `## Changed` in `docs/changelog/unreleased.md` only if the gem's supported Ruby/Rails range or behavior changed.
 
 ## Never
 

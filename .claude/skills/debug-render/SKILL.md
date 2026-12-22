@@ -20,7 +20,7 @@ for mode in 0 1; do
 done
 ```
 
-(`$SCRATCH` = your scratch directory.) Drop the ActiveSupport requires to test the no-Rails path; `html_safe?` handling differs with/without it. Same-process comparison (what the specs do, see `spec/gem/render_spec_helper.rb`): `PureRuby` always gets the tag methods, so `pure = Class.new(Ruby2html::Render) { include Ruby2html::PureRuby }` renders with PureRuby while `Ruby2html::Render` uses Native: compare `pure.new(&blk).render` with `Ruby2html::Render.new(&blk).render`.
+(`$SCRATCH` = your scratch directory.) Drop the ActiveSupport requires to test the no-Rails path; `html_safe?` handling differs with/without it. Same-process comparison (what the specs do, see `spec/gem/render_spec_helper.rb`): only the active implementation gets the tag methods, so call `Ruby2html::Render.send(:define_tags, Ruby2html::PureRuby)` first; then `pure = Class.new(Ruby2html::Render) { include Ruby2html::PureRuby }` renders with PureRuby while `Ruby2html::Render` uses Native: compare `pure.new(&blk).render` with `Ruby2html::Render.new(&blk).render`.
 
 Decide against the documented rules (`llms.txt`, comments at the top of `content.c` / `attributes.c` / `tag_render.c`), not against whichever side "looks right". Fix the wrong side, then add the case to a `RenderSpecHelper.describe_each` group or `spec/gem/render_parity_spec.rb` (both run Native and PureRuby).
 
@@ -42,7 +42,7 @@ bundle exec rake clobber && bundle exec rake compile   # ALWAYS rebuild normally
 bin/build-ext --werror                # / --cc=clang --werror: warnings as errors
 ```
 
-Without the script: `bundle exec rake compile -- --with-cflags="-fsanitize=address,undefined -fno-omit-frame-pointer -g -O1" --with-ldflags="-fsanitize=address,undefined"`.
+Use the script, not hand-written flags: ASAN's stack instrumentation hides objects from Ruby's GC and reports errors that are none, so the script turns it off (its header says what that leaves unchecked).
 
 `detect_leaks=0` is required (Ruby's own allocations look like leaks). macOS/clang: use `-fsanitize=address` and `DYLD_INSERT_LIBRARIES=$(clang -print-file-name=libclang_rt.asan_osx_dynamic.dylib)`.
 
@@ -53,7 +53,7 @@ gdb: `gdb -ex run --args ruby -Ilib/gem -Ilib repro.rb`, build with `--with-cfla
 ## 4. Rails-side issues
 
 - Template output wrong but `Render.new { ... }` right: inspect the compiled source: `Ruby2html::RailsComponents::TemplateCompiler.compile(File.read(path)).source` (nil means Prism unavailable or parse error → closure fallback).
-- Helper markup outside its tag: check `rails_components/output_capture.rb` (buffer swap during the helper's block).
+- Helper markup outside its tag: check `rails_components/output_bridge.rb` and `output_capture.rb` (what the block wrote is cut off the end of the buffer), and whether `ActionView::Base` has `OutputBridge::NestedTemplates` (left out when a Rails version changes `_run`).
 
 ## Done when
 

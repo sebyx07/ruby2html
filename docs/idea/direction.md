@@ -1,7 +1,7 @@
 # Direction
 
 > **Draft for the owner to correct.** Written on 2026-11-23 from `README.md`, `CHANGELOG.md`
-> (`## [Unreleased]`, 2.1.0 and 2.0.0) and the pull requests merged so far; nothing here was stated
+> (2.1.1, 2.1.0 and 2.0.0) and the pull requests merged so far; nothing here was stated
 > by the owner. Every line is a reading of what the project already does, not a new goal. Edit it
 > in place, then remove this note. Until then, agents treat it as maintenance guidance only, and
 > `scout.survey` stays at its default (`broken_only`) in `.dz/maintainer/maintainer.yml`.
@@ -22,21 +22,21 @@ is the first thing for the owner to correct.
 1. **Output is safe.** Escaping by default is a security boundary, and a fix there outranks
    everything: the `Object#hash` attribute cache that could render another element's attributes
    was removed (2.0.0 "Fixed"), `html_safe` double escaping was fixed (2.0.0), and the buffer
-   self-append read of freed memory was fixed (`## [Unreleased]` "Fixed"). `SECURITY.md` puts
+   self-append read of freed memory was fixed (2.1.1 "Fixed"). `SECURITY.md` puts
    escaping bypasses and C memory safety in scope.
 2. **The C extension and the pure-Ruby renderer are byte-identical.** 2.0.0 "Added" introduced the
-   twin with identical output; `## [Unreleased]` adds a differential fuzz spec and fixes every
+   twin with identical output; 2.1.1 adds a differential fuzz spec and fixes every
    divergence it found, error messages included.
 3. **It runs wherever Ruby and Rails are maintained.** A generated CRuby and Rails matrix, JRuby
    and TruffleRuby (#4); a Java escaper for JRuby and pure Ruby on TruffleRuby (#10, 2.1.0); Rails
    main compatibility ahead of its release (#9); the Rails specs on the pure-Ruby renderer and on
-   JRuby (`## [Unreleased]` "Changed").
+   JRuby (2.1.1 "Changed").
 4. **Rails behaves like Rails.** `form_with` and `link_to` delegate to Rails' own (2.0.0 "Fixed");
    strict locals, blocks given to `render` and fragment-cache digests follow ActionView
-   (`## [Unreleased]` "Fixed"); `respond_to_missing?` claims only what it serves (#20).
+   (2.1.1 "Fixed"); `respond_to_missing?` claims only what it serves (#20).
 5. **Fast, and honest about it.** 2.0.0 "Performance" is the rewrite for speed and allocations;
    benchmarks run in CI on every pull request (#4); a stale benchmark snapshot was removed from
-   the docs (#27), and `## [Unreleased]` "Changed" corrects the claim of being faster than ERB to
+   the docs (#27), and 2.1.1 "Changed" corrects the claim of being faster than ERB to
    what CI measures.
 6. **Light to adopt.** No runtime dependency, a cheap `require`, `htmlbeautifier` optional (2.0.0
    "Performance" and "Upgrading to 2.0", item 13).
@@ -52,11 +52,9 @@ not copied. Breaking changes and major releases are the owner's (`escalate` in t
 ## Open questions for the owner
 
 - Is the ranking above right, in particular parity above reach and speed below Rails behaviour?
-- Is the gem feature-complete and in maintenance, or are new DSL features wanted? Nothing merged
-  since 2.1.0 adds one.
-- Is rendering faster than Erubi a goal? `## [Unreleased]` records that Erubi is ahead on the
-  standalone page render today.
-- Should the Rails integration be tested on TruffleRuby, and on more than one Rails line on JRuby?
-  Both are stated limits in `README.md` § Compatibility.
+- Is the gem feature-complete and in maintenance, or are new DSL features wanted? The unreleased
+  version adds SVG, custom elements, conditional classes, a converter and a linter.
+- Is rendering faster than Erubi a goal? Compiled `.html.rb` templates are ahead of
+  it since; on a standalone `Render` block Erubi leads.
 - When do the Ruby and Rails floors move, and does the 1.x template path for Rubies without Prism
   stay until then?
