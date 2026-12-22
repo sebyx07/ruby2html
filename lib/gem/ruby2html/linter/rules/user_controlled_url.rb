@@ -6,6 +6,9 @@ module Ruby2html
   class Linter
     module Rules
       # a 'Back', href: params[:return_to]   # ?return_to=javascript:...
+      #
+      # A hint and no proof: a variable that a condition vouches for is trusted
+      # (`href: url if local?(url)`), whatever that condition really checks.
       class UserControlledUrl < UrlRule
         rule 'user-controlled-url', :warning, 'a URL that starts with request data: javascript: URLs and open redirects'
 

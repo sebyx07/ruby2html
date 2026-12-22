@@ -552,7 +552,7 @@ RSpec.describe Ruby2html::Converter, 'with ERB' do
       '<p<% if a %> class="b"<% else %> class="c"<% end %>></p>' => "p class: (a ? 'b' : 'c')",
       '<p id="x" <% if a %>class="b" title="<%= c %>"<% end %>></p>' => "p id: 'x', **(a ? { class: 'b', title: c } : {})",
       '<p <%= tag.attributes id: 1, data: { a: b } %>></p>' => 'p id: 1, data: { a: b }',
-      '<p data-a="1" <%= tag.attributes(**c) if d %>></p>' => "p(**(d ? { **c } : {}), 'data-a': 1)",
+      '<p id="1" <%= tag.attributes(**c) if d %>></p>' => 'p(**(d ? { **c } : {}), id: 1)',
       "<p\n  <%# why %>\n  id=\"a\"></p>" => "# why\np id: 'a'",
       '<p <% a = 1 %> id="<%= a %>"></p>' => "a = 1\np id: a"
     })
@@ -575,10 +575,16 @@ RSpec.describe Ruby2html::Converter, 'with ERB' do
       '<li class="<%= x if y! %>"><%= x %></li>' => "li class: (x if y!) do\n  plain x\nend",
       '<li id="a"><%= x.shift %></li>' => "li x.shift, id: 'a'",
       '<input id="<%= x.shift %>" <%= tag.attributes(title: x.shift) %>>' => 'input id: x.shift, title: x.shift',
-      '<input id="<%= x.id %>" <%= tag.attributes(id: y, title: z) %>>' => 'input id: y, title: z, id: x.id',
-      '<i data-a="<%= x.id %>" <%= tag.attributes(data: { a: y }) %>></i>' => "i data: { a: y }, 'data-a': x.id",
-      '<i data-a="1" <%= tag.attributes(data: { b: x }) if y %>></i>' => "i(**(y ? { data: { b: x } } : {}), 'data-a': 1)",
-      '<object data-a="1" <% if x %>data="b" id="c"<% end %>></object>' => "object(**(x ? { data: 'b', id: 'c' } : {}), 'data-a': 1)"
+      '<input <%= tag.attributes(title: z) %> id="<%= x.id %>">' => 'input title: z, id: x.id',
+      # Of two attributes a browser takes the first, of two hashes a call the last.
+      '<i data-a="<%= x.id %>" <%= tag.attributes(data: { a: y }) %>></i>' => "i 'data-a': x.id, data: { a: y }",
+      '<i data-a="1" <%= tag.attributes(data: { b: x }) if y %>></i>' => "i 'data-a': 1, **(y ? { data: { b: x } } : {})",
+      '<object data-a="1" <% if x %>data="b" id="c"<% end %>></object>' => "object 'data-a': 1, **(x ? { data: 'b', id: 'c' } : {})",
+      # Of Ruby's own methods it is known which change something; any other is taken for one that reads.
+      '<i id="<%= io.pos %>"><%= io.write("x") %></i>' => "i id: io.pos do\n  plain io.write('x')\nend",
+      '<i id="<%= x.a(1) %>"><%= y(2) %></i>' => 'i y(2), id: x.a(1)',
+      '<i id="<%= x.store %>"><%= y %></i>' => 'i y, id: x.store', # not Hash#store, which takes arguments
+      '<i id="<%= x.store(1, 2) %>"><%= y %></i>' => "i id: x.store(1, 2) do\n  plain y\nend"
     })
 
     it 'gives each expression the value it has in ERB' do
@@ -599,6 +605,26 @@ RSpec.describe Ruby2html::Converter, 'with ERB' do
     {
       '<i id="<%= x.shift %>" <%= tag.attributes(**y(x)) %>></i>' =>
         'the attributes have to change places, which their values may notice: assign them to variables above the tag',
+      # disabled: false leaves the attribute out, and the second one counts
+      '<input <%= tag.attributes(disabled: false) %> disabled>' =>
+        'the attribute disabled is in the tag twice, once from tag.attributes: a browser takes the first that is there, so leave one out',
+      '<i <%= tag.attributes(data: x) %> <%= tag.attributes(data: y) if z %>></i>' =>
+        'the attribute data is in the tag twice, once from tag.attributes: a browser takes the first that is there, so leave one out',
+      '<i <%= tag.attributes(**x) %> id="a"></i>' =>
+        'tag.attributes may set an attribute of the tag as well: give it all of them',
+      '<i data-a="1" <%= tag.attributes(**x) %>></i>' =>
+        'tag.attributes may set an attribute of the tag as well: give it all of them',
+      '<i <% if y %>id="a"<% end %> <%= tag.attributes(**x) %>></i>' =>
+        'tag.attributes may set an attribute of the tag as well: give it all of them',
+      # A browser ignores the second id, but ERB runs its code.
+      '<i id="a" <% if (n += 1) %>id="b"<% end %>></i><%= n %>' =>
+        'code that changes something is in attributes that are left out: move it above the tag',
+      '<i id="a" id="<%= n += 1 %>"></i>' =>
+        'code that changes something is in attributes that are left out: move it above the tag',
+      '<i id="a" <% if x %>id="<%= n += 1 %>" title="b"<% end %>></i>' =>
+        'code that changes something is in attributes that are left out: move it above the tag',
+      '<i <% if (n += 1) %><% end %>></i>' =>
+        'code that changes something is in attributes that are left out: move it above the tag',
       '<i id="<%= x %>" <% x = 2 %> title="<%= x %>"></i>' =>
         '<% x = 2 %> would run before the attributes in front of it: move it above the tag'
     }.each do |source, reason|

@@ -105,6 +105,17 @@ RSpec.describe Ruby2html::Converter::Command do
       expect(run('a.htm', 'a.html', '--check')).to eq(1)
     end
 
+    # On macOS `É.html` and `é.htm` have one target. No comparison of names
+    # knows that for sure, so here they pass it.
+    it 'stay when only the file system knows that two targets are one' do
+      write('a.htm' => '<p>1</p>', 'a.html' => '<p>2</p>', 'a.html.rb' => 'old')
+      command = described_class.new(StringIO.new, stdout, stderr)
+      allow(command).to receive(:rivals).and_return({})
+      expect(command.run(%w[. --write --force --delete])).to eq(1)
+      expect(files).to eq('a.html' => '<p>2</p>', 'a.html.rb' => "p '1'\n")
+      expect(stderr.string).to eq("a.html: a.html.rb is what a.htm was converted to: rename one of them\n1 converted, 1 failed\n")
+    end
+
     it 'are converted once, however often they are given' do
       write('b/a.html' => '<p>a</p>')
       expect(run('b/a.html', './b/a.html', 'b', '--write')).to eq(0)
@@ -180,6 +191,49 @@ RSpec.describe Ruby2html::Converter::Command do
       expect(run('a.html', '--write', '--delete')).to eq(1)
       expect(files).to eq('a.html' => '<p>edited</p>', 'a.html.rb' => "p 'a'\n")
       expect(stderr.string).to start_with("a.html: changed while it was converted: not deleted\n")
+    end
+  end
+
+  describe 'a template that is saved while it is deleted' do
+    def files
+      Dir.children('.').sort.to_h { |path| [path.sub(/(?<=ruby2html-)\w+/, 'x'), File.read(path)] }
+    end
+
+    before { write('a.html' => '<p>a</p>') }
+
+    it 'stays when the editor put another file in its place' do
+      # Right after the command has read it for the last time
+      allow(File).to receive(:binread).and_wrap_original do |original, path|
+        original.call(path).tap do
+          next if path == 'a.html'
+
+          File.write('new', '<p>saved</p>')
+          File.rename('new', 'a.html')
+        end
+      end
+      expect(run('a.html', '--write', '--delete')).to eq(1)
+      expect(files).to eq('a.html' => '<p>saved</p>', 'a.html.rb' => "p 'a'\n")
+      expect(stderr.string).to start_with("a.html: changed while it was converted: not deleted\n")
+    end
+
+    it 'stays when the command is interrupted' do
+      allow(File).to receive(:delete).and_raise(Interrupt)
+      expect { run('a.html', '--write', '--delete') }.to raise_error(Interrupt)
+      expect(files.values).to include('<p>a</p>')
+    end
+
+    it 'stays under another name when both versions have to' do
+      reads = 0
+      allow(File).to receive(:binread).and_wrap_original do |original, path|
+        content = original.call(path)
+        next content if (reads += 1) == 1
+
+        File.write('a.html', '<p>saved</p>') # and what was put aside is another version as well
+        '<p>b</p>'
+      end
+      expect(run('a.html', '--write', '--delete')).to eq(1)
+      expect(files).to eq('a.html' => '<p>saved</p>', 'a.html.rb' => "p 'a'\n", 'a.html.ruby2html-x' => '<p>a</p>')
+      expect(stderr.string).to match(/^a.html: changed while it was converted: not deleted \(an older version is in a.html.ruby2html-\w+\)$/)
     end
   end
 

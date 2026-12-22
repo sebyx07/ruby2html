@@ -8,13 +8,10 @@ module Ruby2html
     #   url = params[:next] if params[:next]
     #   a 'Back', href: url     # '/' or params[:next]
     #
-    # A value that a condition has looked at is left out: after `url = '/' unless
-    # local?(url)`, and in `if url.start_with?('/')`, it is no longer just anything.
+    # A value that a condition vouches for is left out: after `url = '/' unless
+    # local?(url)`, and in `if url.start_with?('/')`, it is no longer just anything,
+    # but it still is in the `else`. A hint and no proof, see Condition.
     class ReachingValues
-      # They only ask whether there is a value.
-      PRESENCE = %i[nil? blank? present? empty? any?].freeze
-      COMPARISONS = %i[== != === =~ match].freeze
-
       # +root+: the code to follow, from its start to +read+.
       def initialize(root, read)
         @root = root
@@ -41,14 +38,27 @@ module Ruby2html
             return after unless node.name == @name
 
             node.is_a?(Prism::LocalVariableOrWriteNode) ? after | [node.value] : [node.value]
-          when Prism::IfNode, Prism::UnlessNode, Prism::CaseNode, Prism::CaseMatchNode then follow_branches(node, held)
+          when Prism::IfNode, Prism::UnlessNode then follow_if(node, held)
+          when Prism::CaseNode, Prism::CaseMatchNode then follow_case(node, held)
           when Prism::AndNode, Prism::OrNode
-            after = unchecked(node.left, follow(node.left, held))
-            after | follow(node.right, after)
+            held = follow(node.left, held)
+            goes_on = node.is_a?(Prism::AndNode)
+            unvouched(node.left, !goes_on, held) | follow(node.right, unvouched(node.left, goes_on, held))
           when Prism::BlockNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::RescueNode
             held | follow_children(node, held) # may not run
           when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode then held # variables of their own
-          else follow_children(node, held)
+          else
+            after = follow_children(node, held)
+            leaves?(node) ? [] : after
+          end
+        end
+
+        # Does nothing come after it?
+        def leaves?(node)
+          case node
+          when Prism::ReturnNode, Prism::NextNode, Prism::BreakNode then true
+          when Prism::CallNode then node.name == :raise && node.receiver.nil?
+          else false
           end
         end
 
@@ -56,33 +66,35 @@ module Ruby2html
           node.compact_child_nodes.inject(held) { |values, child| follow(child, values) }
         end
 
-        def follow_branches(node, held)
-          condition = node.predicate
-          held = unchecked(condition, follow(condition, held)) if condition
-          results = Branches.of(node).flat_map { |branch| follow(branch, held) }
-          Branches.exhaustive?(node) ? results.uniq : results | held
+        def follow_if(node, held)
+          held = follow(node.predicate, held)
+          met = node.is_a?(Prism::IfNode)
+          other = Branches.of(node).find { |branch| !branch.equal?(node.statements) }
+          [[node.statements, met], [other, !met]].flat_map do |branch, outcome|
+            left = unvouched(node.predicate, outcome, held)
+            branch ? follow(branch, left) : left
+          end.uniq
         end
 
-        def unchecked(condition, held)
-          checks?(condition) ? [] : held
+        # `case url when '/a'` compares, `case when safe?(url)` asks. What is left
+        # for the else (or for no branch at all) has passed every question.
+        def follow_case(node, held)
+          held = follow(node.predicate, held) if node.predicate
+          left = held
+          results = Branches.of(node).flat_map do |branch|
+            next follow(branch, left) if branch.is_a?(Prism::ElseNode)
+
+            questions = (branch.is_a?(Prism::WhenNode) ? branch.conditions : [branch.pattern]).map do |condition|
+              Condition.new(condition, @name, subject: node.predicate)
+            end
+            left = [] if questions.any? { |question| question.vouches?(false) }
+            follow(branch, questions.all? { |question| question.vouches?(true) } ? [] : held)
+          end
+          Branches.exhaustive?(node) ? results.uniq : results | left
         end
 
-        def checks?(node)
-          return true if node.is_a?(Prism::CallNode) && check?(node)
-
-          node.compact_child_nodes.any? { |child| checks?(child) }
-        end
-
-        # `safe?(url)`, `HOSTS.include?(url)`, `url.start_with?('/')`, `url == '/'`
-        def check?(call)
-          return true if call.arguments && reads?(call.arguments)
-          return false unless call.receiver && reads?(call.receiver)
-
-          COMPARISONS.include?(call.name) || (call.name.end_with?('?') && !PRESENCE.include?(call.name))
-        end
-
-        def reads?(node)
-          (node.is_a?(Prism::LocalVariableReadNode) && node.name == @name) || node.compact_child_nodes.any? { |child| reads?(child) }
+        def unvouched(condition, outcome, held)
+          Condition.new(condition, @name).vouches?(outcome) ? [] : held
         end
     end
   end

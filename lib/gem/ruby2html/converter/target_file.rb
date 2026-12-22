@@ -10,6 +10,15 @@ module Ruby2html
         @path = path
       end
 
+      # What the file system knows the file by, whatever name it is given: on
+      # macOS `É.rb` and `é.rb` are one. nil when it isn't there.
+      def identity
+        stat = File.lstat(@path)
+        stat.ino.zero? ? File.realpath(@path) : [stat.dev, stat.ino]
+      rescue Errno::ENOENT
+        nil
+      end
+
       # Why the file can't be written, or nil.
       def obstacle(force:)
         return unless present?

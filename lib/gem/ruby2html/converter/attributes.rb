@@ -40,6 +40,15 @@ module Ruby2html
         def keywords?
           value.is_a?(Keywords)
         end
+
+        def unknown?
+          keywords? && value.names.nil?
+        end
+
+        # Whether it is there in any case, and by which name
+        def sure?
+          name.is_a?(String) && !value.is_a?(Conditional)
+        end
       end
 
       def initialize(source, code, html:)
@@ -51,8 +60,8 @@ module Ruby2html
       # What to pass to the tag method for the items an element has.
       def arguments(items)
         entries = entries(items)
-        return in_reverse(entries, items).map { |entry| argument(entry) } if overlap?(entries)
-
+        entries = unknown_first(entries, items) if entries.any?(&:unknown?)
+        check_names(entries, items)
         groups = groups(entries)
         entries.each_with_object([]) do |entry, arguments|
           group = groups[entry.group]
@@ -92,9 +101,10 @@ module Ruby2html
             when Spread then entries << Entry.new(nil, Keywords.new(item.code, item.names), @code.effect([item.tag]))
             else
               name = name(item)
-              next if set?(seen, name, item.offset)
+              effect = @code.effect(tags_in(item))
+              next left_out(effect, item.offset) if set?(seen, name, item.offset)
 
-              entries << Entry.new(name, value(item), @code.effect(tags_in(item)))
+              entries << Entry.new(name, value(item), effect)
               seen[name] = true
             end
           end
@@ -110,32 +120,47 @@ module Ruby2html
           end
         end
 
-        # Whether Keywords may set what another attribute sets, or have a `data:`
-        # of their own: of two hashes a call keeps the last.
-        def overlap?(entries)
-          keywords = entries.select(&:keywords?)
-          return true if keywords.any? { |entry| entry.value.names.nil? }
-          return false if keywords.empty?
+        # A browser keeps the first attribute of a name, a call the last. So
+        # attributes the code doesn't show go in front of those of the tag: right
+        # as long as these come first in the tag and are there in any case. In a
+        # `data:` of the others there may be any data-*.
+        def unknown_first(entries, items)
+          return entries if entries.one?
 
-          count = entries.flat_map { |entry| entry.keywords? ? entry.value.names : [entry.name, entry.group].uniq }.tally
-          keywords.any? { |entry| entry.value.names.any? { |name| count[name] > 1 } }
-        end
-
-        # A browser keeps the first attribute of a name, a call the last.
-        def in_reverse(entries, items)
-          parts = entries.slice_when { |a, b| a.keywords? || b.keywords? }.to_a
-          first, second = parts.map { |part| part.map(&:effect).max }.max(2)
-          return parts.reverse.flatten(1) unless second && @code.ordered?(first, second)
+          *others, unknown = entries
+          unless unknown.unknown? && others.all? { |entry| entry.sure? && !entry.group && !%w[data aria].include?(entry.name) }
+            raise @source.error('tag.attributes may set an attribute of the tag as well: give it all of them', offset_of_keywords(items))
+          end
+          return [unknown, *others] unless @code.ordered?(unknown.effect, others.map(&:effect).max)
 
           raise @source.error('the attributes have to change places, which their values may notice: assign them to variables above the tag',
-                              items.find { |item| !item.is_a?(Attribute) }.then { |item| item.is_a?(Spread) ? item.tag.from : item.offset })
+                              offset_of_keywords(items))
+        end
+
+        # tag.attributes leaves out what is nil or false, and then a browser
+        # takes the next attribute of the name.
+        def check_names(entries, items)
+          keywords = entries.select(&:keywords?).reject(&:unknown?)
+          return if keywords.empty?
+
+          count = entries.flat_map { |entry| entry.keywords? ? entry.value.names.to_a.uniq : [entry.name] }.tally
+          twice = keywords.flat_map { |entry| entry.value.names }.find { |name| count[name] > 1 }
+          return unless twice
+
+          raise @source.error("the attribute #{twice} is in the tag twice, once from tag.attributes: a browser takes the first that is there, " \
+                              'so leave one out', offset_of_keywords(items))
+        end
+
+        def offset_of_keywords(items)
+          item = items.find { |other| !other.is_a?(Attribute) }
+          item.is_a?(Spread) ? item.tag.from : item.offset
         end
 
         # The groups (data, aria) to write as one hash, each with an Array for
         # its arguments. That is where its first attribute is, so the others
         # have to pass what is between.
         def groups(entries)
-          names = entries.to_set(&:name)
+          names = entries.flat_map { |entry| entry.keywords? ? entry.value.names.to_a : [entry.name] }.to_set
           %w[data aria].filter_map do |group|
             next if names.include?(group)
 
@@ -160,15 +185,24 @@ module Ruby2html
             raise(@source.error("the attribute #{name} is set twice, the first time on a condition", offset))
         end
 
+        # ERB runs the code of attributes a browser ignores.
+        def left_out(effect, offset)
+          return unless @code.ordered?(effect, 1)
+
+          raise @source.error('code that changes something is in attributes that are left out: move it above the tag', offset)
+        end
+
         # One Entry for all, nil when there is nothing left of them.
         def choice(choice, seen)
           cases = choice.cases.map do |keyword, condition, items|
-            [keyword, condition, entries(items).reject { |entry| entry.name.is_a?(String) && set?(seen, entry.name, choice.offset) }]
+            ignored, entries = entries(items).partition { |entry| entry.name.is_a?(String) && set?(seen, entry.name, choice.offset) }
+            ignored.each { |entry| left_out(entry.effect, choice.offset) }
+            [keyword, condition, entries]
           end
           entries = cases.flat_map(&:last)
-          return if entries.empty?
-
           effect = @code.effect(choice.tags)
+          return left_out(effect, choice.offset) if entries.empty?
+
           names = entries.map(&:name).uniq
           if names.size == 1 && names.first
             values = cases.map { |keyword, condition, (entry)| [keyword, condition, entry ? entry.value.inline : 'nil'] }

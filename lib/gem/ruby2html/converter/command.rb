@@ -22,6 +22,7 @@ module Ruby2html
         @stderr = stderr
         @options = Options.new
         @converted = @failed = 0
+        @written = {} # TargetFile#identity => the template
       end
 
       def run(argv)
@@ -83,7 +84,8 @@ module Ruby2html
         end
 
         # For each file another one with the same target. Without regard to case,
-        # as in the file systems of macOS and Windows.
+        # as in the file systems of macOS and Windows. What else is one name
+        # there shows when the second one is written.
         def rivals(files)
           same = files.select { |path| target(path) }.group_by { |path| target(full_name(path)).b.downcase }.values
           same.reject(&:one?).flat_map { |paths| paths.zip(paths.rotate) }.to_h
@@ -94,13 +96,14 @@ module Ruby2html
           return failure(path, 'not an HTML template (.html.erb or .html)') unless target || path == '-'
 
           file = TargetFile.new(target) if output == :write
-          obstacle = file&.obstacle(force: @options.force)
+          obstacle = obstacle(file, target) if file
           return failure(path, obstacle) if obstacle
 
           source = path == '-' ? @stdin.read : File.binread(path)
           converter = converter(path, source)
           code = converter.convert
           file&.write(code, force: @options.force)
+          @written[file.identity] = path if file
         rescue SystemCallError => e
           failure(path, e.message.sub(CLI::C_FUNCTION, ''))
         rescue Error => e
@@ -112,6 +115,11 @@ module Ruby2html
           @stdout.print(code) if output == :stdout
           converter.warnings.each { |warning| say(@stderr, "#{path}: #{warning}") }
           delete(path, source) if @options.delete
+        end
+
+        def obstacle(file, target)
+          rival = @written[file.identity]
+          rival ? "#{target} is what #{rival} was converted to: rename one of them" : file.obstacle(force: @options.force)
         end
 
         # A template that isn't a partial gets no locals (from stdin: unknown).
@@ -131,13 +139,29 @@ module Ruby2html
           directory == '.' && !path.start_with?('.') ? "#{name}.rb" : File.join(directory, "#{name}.rb")
         end
 
-        # +source+: what was converted. An editor may have saved the file since.
+        # +source+: what was converted. An editor may save the file at any moment,
+        # so it is put aside first: what is deleted is what was compared.
         def delete(path, source)
-          return failure(path, 'changed while it was converted: not deleted') unless File.binread(path) == source
-
-          File.delete(path)
+          aside = "#{path}.ruby2html-#{Random.rand(36**8).to_s(36)}"
+          File.rename(path, aside)
+          begin
+            File.delete(aside) if File.binread(aside) == source
+          ensure
+            kept = put_back(aside, path) if File.symlink?(aside) || File.exist?(aside)
+          end
+          failure(path, "changed while it was converted: not deleted#{kept}") if File.exist?(path) || kept
         rescue SystemCallError => e
           failure(path, "converted, but not deleted: #{e.message.sub(CLI::C_FUNCTION, '')}")
+        end
+
+        # Unlike a rename, a link doesn't replace what the editor may have saved
+        # by now. Then both stay.
+        def put_back(aside, path)
+          File.link(aside, path)
+          File.delete(aside)
+          nil
+        rescue SystemCallError, NotImplementedError
+          " (an older version is in #{aside})"
         end
 
         def failure(place, message)

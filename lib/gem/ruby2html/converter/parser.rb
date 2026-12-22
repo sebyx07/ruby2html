@@ -227,9 +227,9 @@ module Ruby2html
             @open.pop
             warn_self_closed(element) if element.html? && element.self_closing
             element.end_implied = !element.self_closing
-            followers = release_followers(element, followers)
+            release_followers(element, followers)
           end
-          children_of(@open.last).concat(followers)
+          children_of(@open.last).concat(followers.reverse)
         end
 
         def warn_self_closed(element)
@@ -243,23 +243,26 @@ module Ruby2html
         # other elements (`<i class="icon" />`) ended at once.
         #
         # +followers+: what came out of the last child, so is in the element as
-        # well. Returns what comes out of the element. It is not put in the
-        # parent's children in between: with 10,000 <li> that would copy the
-        # growing list 10,000 times.
+        # well, the last first. Moves there what comes out of the element. One
+        # list for all, because 10,000 <li> are 10,000 in one another here.
         def release_followers(element, followers)
           children = element.children
-          return children.slice!(0..).concat(followers) if element.self_closing
+          return move(children, 0, followers) if element.self_closing
 
           enders = ENDED_BY.fetch(element.name)
           split = children.index { |child| child.is_a?(Element) && enders.include?(child.name) }
           unless split
-            children.concat(followers)
-            followers = []
+            children.concat(followers.reverse)
+            followers.clear
             split = children.index { |child| child.is_a?(Element) && enders.include?(child.name) }
           end
           hidden = children.first(split || children.size).find { |child| child.is_a?(Control) && ends?(child, enders) }
           fail_at("add the missing </#{element.name}>: a <% %> block inside it starts the next one", element.offset) if hidden
-          split ? children.slice!(split..).concat(followers) : []
+          move(children, split, followers) if split
+        end
+
+        def move(children, from, followers)
+          followers.concat(children.slice!(from..).reverse)
         end
 
         def ends?(control, enders)

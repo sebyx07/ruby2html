@@ -105,7 +105,8 @@ RSpec.describe 'ruby2html:component' do
     it 'is never the component itself' do
       write('app/components/application_component.rb', "class ApplicationComponent < Ruby2html::Component\nend\n")
       generate('ruby2html:component', 'Application', '--force')
-      expect(read('app/components/application_component.rb')).to start_with("class ApplicationComponent < Ruby2html::Component\n")
+      expect(read('app/components/application_component.rb'))
+        .to start_with("class ApplicationComponent < Ruby2html::Component\n").and include('def view_template') # not the file from above
     end
   end
 

@@ -548,6 +548,56 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
           "svg { |s| s.g { s.use('xlink:href': »params[:u]) } }",
           'svg { a href: »params[:u] }'
     finds 'user-controlled-url', component.call("a 'x', href: »helpers.params[:url]"), path: LinterSpecHelper::COMPONENT
+
+    # The check failed there, or says nothing about the value.
+    finds 'user-controlled-url', *[
+      "a 'x', href: »url unless allowed?(url)",
+      "if url == '/safe' then p 'safe' else a 'x', href: »url end",
+      "allowed?(url) ? p('x') : a('x', href: »url)",
+      "a 'x', href: »url if !allowed?(url)",
+      "a 'x', href: »url if url != '/safe'",
+      "return if allowed?(url)\na 'x', href: »url",
+      "@items.each { next if url.start_with?('/'); a 'x', href: »url }",
+      "allowed?(url) || a('x', href: »url)",
+      "allowed?(url) && p('x')\na 'x', href: »url",
+      "p 'x' if allowed?(url)\na 'x', href: »url",
+      "a 'x', href: »url if @admin || allowed?(url)",
+      "if url.start_with?('/') && @a then p 'x' else a 'x', href: »url end",
+      "return if url.blank?\na 'x', href: »url",
+      "a 'x', href: »url if url",
+      "a 'x', href: »url unless url == nil",
+      "url = '/' if url == '/old'\na 'x', href: »url",
+      "case url when '/a' then p 'a' else a 'x', href: »url end",
+      "case when allowed?(url) then p 'a' else a 'x', href: »url end"
+    ].map { |source| "url = params[:url]\n#{source}" }
+    accepts(*[
+      "a 'x', href: url if allowed?(url)",
+      "if !allowed?(url) then p 'no' else a 'x', href: url end",
+      "unless allowed?(url) then p 'no' else a 'x', href: url end",
+      "a 'x', href: url unless !allowed?(url)",
+      "a 'x', href: url unless url != '/safe'",
+      "if allowed?(url) then p 'x' else return end\na 'x', href: url",
+      "return if url.blank? || !allowed?(url)\na 'x', href: url",
+      "return unless url && allowed?(url)\na 'x', href: url",
+      "raise 'no' unless allowed?(url)\na 'x', href: url",
+      "@items.each { next unless allowed?(url); a 'x', href: url }",
+      "allowed?(url) || return\na 'x', href: url",
+      "allowed?(url) or url = '/'\na 'x', href: url",
+      "a 'x', href: url if @a && (url.start_with?('/') && !url.start_with?('//'))",
+      "a 'x', href: url if url.nil? || allowed?(url)",
+      "a 'x', href: (allowed?(url) ? url : '/')",
+      "a 'x', href: url if URI(url).host == request.host",
+      "case url when '/a', '/b' then a 'x', href: url end",
+      "case when allowed?(url) then a 'x', href: url end",
+      # Which outcome is the good one? These ask for something bad, by the look of it.
+      "a 'x', href: url unless url.start_with?('javascript:')",
+      "return if external?(url)\na 'x', href: url",
+      "url = '/' if url.start_with?('//')\na 'x', href: url",
+      "a 'x', href: url unless BLOCKED.include?(url)",
+      "a 'x', href: url unless URI(url).host",
+      "return if allowed?(url) == false\na 'x', href: url",
+      "case url when /javascript/ then p 'no' else a 'x', href: url end"
+    ].map { |source| "url = params[:url]\n#{source}" })
     accepts "a 'x', href: \"/search?q=\#{params[:q]}\"",
             "a 'x', href: post_path(params[:id])",
             "link_to 'x', post_path(params[:id])",

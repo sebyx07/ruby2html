@@ -107,8 +107,7 @@ module Ruby2html
       end
 
       # What running the tags does: 0 when they have no code, 2 when it changes
-      # something (`n += 1`, `items.shift`), else 1: it only reads. That goes by
-      # the names of the methods, so `next_id` counts as reading.
+      # something (see Expressions::CHANGES), else 1: it only reads.
       def effect(tags)
         tags.filter_map { |tag| @expressions.effect(tag) if tag.ruby? }.max || 0
       end

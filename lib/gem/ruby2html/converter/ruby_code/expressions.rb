@@ -21,10 +21,19 @@ module Ruby2html
         # Loops that return a collection.
         LOOPS = %i[each each_with_index each_pair each_slice each_cons each_with_object map].freeze
 
-        # Methods that change something, besides `x!` and `x.y = z`.
+        # Ruby's own methods that change what they are called on (besides `x!`
+        # and `x.y = z`), and Rails' cycle. Every other method is taken for one
+        # that only reads, with arguments or without: `t('.x')`, `post_path(x)`
+        # and `badge(x)` are what templates are made of, and treating them as
+        # `x.shift` would tear apart each tag that has two. llms.txt says so.
         CHANGES = %i[
-          << []= append clear concat cycle delete delete_at delete_if gets increment insert next pop prepend push read replace
-          reset_cycle shift unshift update
+          clear cycle delete_if getbyte getc gets increment keep_if next pop read readbyte readchar readline readlines rehash
+          reset_cycle rewind shift
+        ].to_set.freeze
+        # These need an argument for it: `row.store` is not Hash#store.
+        CHANGES_WITH_ARGUMENT = %i[
+          << []= add add? append concat delete delete? delete_at fill force_encoding insert prepend print printf push putc puts
+          replace seek setbyte store subtract syswrite unshift update write
         ].to_set.freeze
 
         # What takes no parentheses as an argument (see #simple? for the rest).
@@ -193,7 +202,8 @@ module Ruby2html
         private
           def changes?(node)
             return true if node.type.end_with?('_write_node')
-            return true if node.is_a?(Prism::CallNode) && (CHANGES.include?(node.name) || node.name.match?(/\w[!=]\z/))
+            return true if node.is_a?(Prism::CallNode) &&
+                           (CHANGES.include?(node.name) || (node.arguments && CHANGES_WITH_ARGUMENT.include?(node.name)) || node.name.match?(/\w[!=]\z/))
 
             node.compact_child_nodes.any? { |child| changes?(child) }
           end
