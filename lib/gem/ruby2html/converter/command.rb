@@ -36,7 +36,13 @@ module Ruby2html
 
         output = output_for(paths)
         files = paths.flat_map { |path| File.directory?(path) ? templates(path) : [path] }.uniq { |path| full_name(path) }
-        files.each { |path| convert(path, output, header: files.size > 1) }
+        rivals = output == :stdout ? {} : rivals(files)
+        files.each do |path|
+          rival = rivals[path]
+          next failure(path, "#{rival} is converted to #{target(rival)} as well: rename one of them") if rival
+
+          convert(path, output, header: files.size > 1)
+        end
         summary(output) unless output == :stdout && files.size == 1
         @failed.zero? ? 0 : 1
       rescue OptionParser::ParseError => e
@@ -78,6 +84,12 @@ module Ruby2html
           path == '-' ? path : File.join(File.realpath(File.dirname(path)), File.basename(path))
         end
 
+        # For each file that shares its target with others, one of them: a.html and a.htm.
+        def rivals(files)
+          same = files.select { |path| target(path) }.group_by { |path| target(full_name(path)) }.values
+          same.reject(&:one?).flat_map { |paths| paths.zip(paths.rotate) }.to_h
+        end
+
         def convert(path, output, header:)
           target = target(path)
           return failure(path, 'not an HTML template (.html.erb or .html)') unless target || path == '-'
@@ -102,8 +114,8 @@ module Ruby2html
           converter.warnings.each { |warning| say(@stderr, "#{path}: #{warning}") }
         end
 
-        # Two names of templates may give one target: a.html and a.htm, on macOS
-        # also É.html and é.html.
+        # Different targets may be one file as well: É.html.rb and é.html.rb on macOS.
+        # Only the file system knows, once the first is written.
         def obstacle(file, target)
           rival = @written[file.identity]
           rival ? "#{target} is what #{rival} was converted to: rename one of them" : file.obstacle(force: @options.force)

@@ -95,19 +95,39 @@ RSpec.describe Ruby2html::Converter::Command do
       end
     end
 
-    # The targets are two spellings of one file, as `É.html.rb` and `é.html.rb`
-    # are on macOS. Only the file system knows.
+    # Two spellings of one file, on macOS and Windows. Only the file system knows.
     it 'stay when another template became the same file' do
-      write('b/a.html' => '<p>1</p>', 'b/a.htm' => '<p>2</p>')
-      File.symlink('b', 'c')
+      write('A.html' => '<p>1</p>', 'a.htm' => '<p>2</p>')
+      skip 'A and a are two files here' unless File.exist?('a.html')
       [%w[--write], %w[--write --force]].each do |options|
-        FileUtils.rm_f('b/a.html.rb')
+        FileUtils.rm_f('A.html.rb')
         stderr.truncate(0)
         stderr.rewind
-        expect(run('b/a.html', 'c/a.htm', *options)).to eq(1)
-        expect(File.read('b/a.html.rb')).to eq("p '1'\n")
-        expect(stderr.string).to eq("c/a.htm: c/a.html.rb is what b/a.html was converted to: rename one of them\n1 converted, 1 failed\n")
+        expect(run('A.html', 'a.htm', *options)).to eq(1)
+        expect(File.read('A.html.rb')).to eq("p '1'\n")
+        expect(stderr.string).to eq("a.htm: a.html.rb is what A.html was converted to: rename one of them\n1 converted, 1 failed\n")
       end
+    end
+
+    it 'stay when two templates would become the same file, which --check says as well' do
+      write('a.html' => '<p>1</p>', 'a.htm' => '<p>2</p>', 'a.html.rb' => 'mine', 'b.html' => '<p>3</p>')
+      message = "a.htm: a.html is converted to a.html.rb as well: rename one of them\n" \
+                "a.html: a.htm is converted to a.html.rb as well: rename one of them\n"
+      { %w[--check] => 'can be converted', %w[--write --force] => 'converted' }.each do |options, done|
+        stderr.truncate(0)
+        stderr.rewind
+        expect(run('a.htm', './a.html', 'b.html', *options)).to eq(1)
+        expect(stderr.string.gsub('./', '')).to eq("#{message}1 #{done}, 2 failed\n")
+      end
+      expect(files).to eq('a.htm' => '<p>2</p>', 'a.html' => '<p>1</p>', 'a.html.rb' => 'mine', 'b.html' => '<p>3</p>', 'b.html.rb' => "p '3'\n")
+    end
+
+    it 'stay when two templates would become the same file through a link to their directory' do
+      skip 'no symbolic links' if Gem.win_platform?
+      write('b/a.html' => '<p>1</p>', 'b/a.htm' => '<p>2</p>')
+      File.symlink('b', 'c')
+      expect(run('b/a.html', 'c/a.htm', '--write')).to eq(1)
+      expect(Dir['b/*'].sort).to eq(%w[b/a.htm b/a.html])
     end
 
     it 'are converted once, however often they are given' do
