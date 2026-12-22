@@ -111,6 +111,16 @@ def group(report, name)
 end
 
 RENDER_NAMES = { 'erubi' => 'Erubi (compiled ERB)', 'phlex' => 'Phlex', 'ruby2html' => 'ruby2html (C extension)' }.freeze
+TEMPLATE_NAMES = { 'erubi' => 'ERB', 'html.rb' => '.html.rb (C extension)' }.freeze
+
+def template_chart(report)
+  rows = group(report, 'template_bench (C ext)').filter_map { |r| r.merge('label' => TEMPLATE_NAMES[r['label']]) if TEMPLATE_NAMES.key?(r['label']) }
+  rows << group(report, 'template_bench (pure Ruby)').find { |r| r['label'] == 'html.rb' }.merge('label' => '.html.rb (pure Ruby)')
+  { file: 'template-render', title: 'The same page as a Rails template',
+    subtitle: 'renders per second, higher is better · bench/template_bench.rb',
+    alt: "Bar chart of renders per second: #{rows.sort_by { |r| -r['ips'] }.map { |r| "#{r['label']} #{fmt_num(r['ips'])}" }.join(', ')}.",
+    bars: ips_bars(rows), table: table(rows) }
+end
 
 def render_chart(report)
   rows = group(report, 'render_bench (C ext)').map { |r| r.merge('label' => RENDER_NAMES.fetch(r['label'], r['label'])) }
@@ -164,28 +174,31 @@ def picture(chart, dir)
    '</picture>']
 end
 
-# The README's rows: an engine's name, its label in the page render benchmark
-# and its label in the Rails request benchmark (nil: not measured there).
-ENGINES = [
-  ['**ruby2html**', 'ruby2html', 'ruby2html .html.rb templates'],
-  ['ERB (Erubi)', 'erubi', 'ERB'],
-  ['Slim', nil, 'Slim'],
-  ['Phlex', 'phlex', 'Phlex']
-].freeze
+# The README's columns: a title and the benchmark it comes from. Its rows: an
+# engine's name and its label in each of them (nil: not measured there).
+COLUMNS = {
+  'Page as a Rails template' => 'template_bench (C ext)',
+  'Page outside Rails' => 'render_bench (C ext)',
+  'Full Rails request' => 'Rails request (C ext)'
+}.freeze
+ENGINES = {
+  '**ruby2html**' => ['html.rb', 'ruby2html', 'ruby2html .html.rb templates'],
+  'ERB' => %w[erubi erubi ERB],
+  'Slim' => [nil, nil, 'Slim'],
+  'Phlex' => [nil, 'phlex', 'Phlex']
+}.freeze
 
 def fmt_ms(row)
   row ? "#{format('%.2f', 1000.0 / row['ips'])} ms" : '-'
 end
 
 def summary_table(report)
-  pages, requests = ['render_bench (C ext)', 'Rails request (C ext)'].map do |name|
-    group(report, name).group_by { |r| r['label'] }.transform_values(&:first)
+  results = COLUMNS.values.map { |name| group(report, name).group_by { |r| r['label'] } }
+  rows = ENGINES.map do |name, labels|
+    cells = labels.zip(results).map { |label, rows_by_label| fmt_ms(label && rows_by_label.fetch(label).first) }
+    "| #{name} | #{cells.join(' | ')} |"
   end
-  rows = ENGINES.map do |name, page_label, request_label|
-    page = pages.fetch(page_label) if page_label
-    "| #{name} | #{fmt_ms(page)} | #{page ? fmt_num(page['allocations']) : '-'} | #{fmt_ms(requests.fetch(request_label))} |"
-  end
-  ['| | Render a 100-item page | Objects allocated | Full Rails request |', '|---|--:|--:|--:|', *rows]
+  ["| | #{COLUMNS.keys.join(' | ')} |", '|---|--:|--:|--:|', *rows]
 end
 
 def readme_block(report, charts)
@@ -206,7 +219,7 @@ end
 
 def outputs
   report = JSON.parse(File.read(RESULTS))
-  charts = [render_chart(report), rails_chart(report), escape_chart(report)]
+  charts = [template_chart(report), render_chart(report), rails_chart(report), escape_chart(report)]
   files = charts.flat_map do |chart|
     THEMES.map { |name, theme| [File.join(OUT_DIR, "#{chart[:file]}-#{name}.svg"), svg(chart, theme)] }
   end.to_h
