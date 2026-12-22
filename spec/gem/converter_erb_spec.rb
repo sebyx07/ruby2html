@@ -433,6 +433,12 @@ RSpec.describe Ruby2html::Converter, 'with ERB' do
       end
     end
 
+    it 'reports an element that a helper in it ends' do
+      expect { convert("<div>\n<p>a <b><%= button_to 'b', c %></b></div>") }
+        .to raise_error(described_class::Error, 'line 2: add the missing </p>: a <div> inside already ends the <p>')
+      expect(convert('<div><p>a <i><% content_for :b do %><div></div><% end %></i></div>')).to include("content_for :b do\n        div\n")
+    end
+
     it 'may open several blocks in one tag that one tag closes' do
       expect(convert('<% a.each do |b| b.each do |c| %><p></p><% end end %>'))
         .to eq("a.each do |b| b.each do |c|\n  p\nend end\n")

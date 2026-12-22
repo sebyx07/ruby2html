@@ -17,11 +17,29 @@ module Ruby2html
       # <p> or <li> open: </a> and the like move it out of their element, that
       # of a custom element is ignored, and the element goes on as well.
       END_ALL = %w[
-        address article aside blockquote body button caption center colgroup datalist dd details dialog dir div dl dt fieldset
-        figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup html li listing main menu nav object ol optgroup option
-        p pre ruby search section select summary table tbody td template tfoot th thead tr ul
+        address article aside blockquote body button caption center colgroup dd details dialog dir div dl dt fieldset figcaption
+        figure footer form h1 h2 h3 h4 h5 h6 head header hgroup html li listing main menu nav object ol p pre search section select
+        summary table tbody td template tfoot th thead tr ul
       ].to_set.freeze
       FORMATTING = %w[a b big code em font i nobr s small strike strong tt u].to_set.freeze
+      # Those that every end tag around them ends
+      ORDINARY = %w[option optgroup rt rp].to_set.freeze
+      # Elements with an end tag that can't be in one another
+      HEADINGS = %w[h1 h2 h3 h4 h5 h6].freeze
+      NOT_NESTED = { 'button' => %w[button], 'form' => %w[form], 'select' => %w[select], **HEADINGS.product([HEADINGS]).to_h }.freeze
+
+      # What a start tag doesn't look beyond for an element to end (in the words
+      # of the HTML standard: button scope, the special category, table scope).
+      TABLE_SCOPE = %w[html table template].to_set.freeze
+      BUTTON_SCOPE = (TABLE_SCOPE + %w[applet button caption marquee object select td th] + Parser::MATH_TEXT +
+                      %w[annotation-xml] + Parser::HTML_INTEGRATION).freeze
+      SPECIAL = (BUTTON_SCOPE + %w[
+        area article aside base basefont bgsound blockquote body br center col colgroup dd details dir dl dt embed fieldset
+        figcaption figure footer form frame frameset h1 h2 h3 h4 h5 h6 head header hgroup hr iframe img input keygen li link
+        listing main menu meta nav noembed noframes noscript ol param plaintext pre script search section source style summary
+        tbody textarea tfoot thead tr track ul wbr xmp
+      ]).freeze # but for address, div and p, which it does look beyond
+
       ENDED = [:end_tag].freeze
       NOT_ENDED = [:other_end_tag].freeze
       BLANK = /\A[ \t\n\f\r]*\z/
@@ -29,6 +47,7 @@ module Ruby2html
       def initialize(source, code)
         @source = source
         @code = code
+        @ended_by = {}.compare_by_identity
       end
 
       def check(nodes)
@@ -50,25 +69,76 @@ module Ruby2html
         end
 
         def walk_element(element, after)
-          name = element.name
-          if element.end_implied && !(after - Parser::ENDED_BY.fetch(name) - ENDED).empty?
-            raise @source.error("add the missing </#{name}>: what follows may still be inside the <#{name}>", element.offset)
-          end
-          if element.end_implied || (element.html? && END_ALL.include?(name) && !ended_before?(element)) then after = ENDED
-          elsif after != ENDED || (element.html? && FORMATTING.include?(name)) then after = NOT_ENDED
+          note_enders(element)
+          check_end(element, after) if element.end_implied
+          if ends_all?(element) then after = ENDED
+          elsif after != ENDED || (element.html? && FORMATTING.include?(element.name)) then after = NOT_ENDED
           end
           walk(element.children, after)
         end
 
-        # Whether a child may have ended the element, so that its end tag is for
-        # another.
-        def ended_before?(element, nodes = element.children)
-          enders = Parser::ENDED_BY[element.name]
-          !enders.nil? && nodes.any? do |node|
+        # Whether what is still open inside ends with the element.
+        def ends_all?(element)
+          return !ORDINARY.include?(element.name) if element.end_implied
+
+          element.html? && END_ALL.include?(element.name) && !@ended_by.key?(element)
+        end
+
+        def check_end(element, after)
+          name = element.name
+          after -= NOT_ENDED if ORDINARY.include?(name)
+          reason = 'what follows may still be inside' unless (after - Parser::ENDED_BY.fetch(name) - ENDED).empty?
+          reason ||= "a <#{@ended_by[element]}> inside already ends" if @ended_by.key?(element)
+          raise @source.error("add the missing </#{name}>: #{reason} the <#{name}>", element.offset) if reason
+        end
+
+        # Notes in @ended_by what may end the element from the inside, for the
+        # element and all between the two: an end tag after it is for another.
+        def note_enders(element)
+          enders = Parser::ENDED_BY[element.name] || NOT_NESTED[element.name]
+          ender = find_ender(element.name, enders, element.children) if enders
+          @ended_by[element] ||= ender if ender
+        end
+
+        # The name of the first ender.
+        def find_ender(name, enders, nodes)
+          nodes.filter_map do |node|
             case node
-            when Element then enders.include?(node.name)
-            when Control then node.branches.any? { |_, inside| ended_before?(element, inside) }
+            when Element
+              next node.name if enders.include?(node.name)
+
+              ender = find_ender(name, enders, node.children) unless stops?(name, node.name)
+              @ended_by[node] ||= ender if ender
+              ender
+            when Code then shown_ender(enders, node.tag) if node.tag.output?
+            when Control then find_ender_in_control(name, enders, node)
             end
+          end.first
+        end
+
+        def find_ender_in_control(name, enders, control)
+          opener = control.branches.first.first
+          flow = @code.flow(opener)
+          return if flow == :capture
+
+          inside = find_ender(name, enders, control.branches.flat_map(&:last))
+          (shown_ender(enders, opener) if flow == :output) || inside
+        end
+
+        # The element a helper is known to write
+        def shown_ender(enders, tag)
+          name = @code.display(tag)
+          name if enders.include?(name)
+        end
+
+        # Whether a start tag inside of +inner+ doesn't end the +name+ around it.
+        def stops?(name, inner)
+          inner = inner.downcase
+          case name
+          when 'p' then BUTTON_SCOPE.include?(inner)
+          when 'li', 'dt', 'dd' then SPECIAL.include?(inner)
+          when *ORDINARY then !Parser::ENDED_BY.key?(inner)
+          else TABLE_SCOPE.include?(inner)
           end
         end
 

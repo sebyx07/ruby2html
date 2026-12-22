@@ -114,6 +114,12 @@ RSpec.describe Ruby2html::Converter do
       '<ul><li><p>a<li>b</ul>' => '<ul><li><p>a</p></li><li>b</li></ul>',
       '<dl><dt><p>a<dd><p>b</dl>' => '<dl><dt><p>a</p></dt><dd><p>b</p></dd></dl>',
       '<table><tr><td><p>a<td>b<tr><td>c</table>' => '<table><tr><td><p>a</p></td><td>b</td></tr><tr><td>c</td></tr></table>',
+      # Nothing inside of these ends the element around them.
+      '<div><p><button><div>a</div></button></div>' => '<div><p><button><div>a</div></button></p></div>',
+      '<ul><li><section><li>a</li></section></ul>' => '<ul><li><section><li>a</li></section></li></ul>',
+      '<table><td><table><td>a</table></table>' => '<table><td><table><td>a</td></table></td></table>',
+      '<x-y><ruby>a<rt>b</ruby> c</x-y>' => '<x-y><ruby>a<rt>b</rt></ruby> c</x-y>',
+      '<b><select><option>a</select></b>' => '<b><select><option>a</option></select></b>',
       '<div><x-y><p>a</x-y></div>b' => '<div><x-y><p>a</p></x-y></div>b',
       '<ruby>a<rp>(<rt>b<rp>)</ruby>' => '<ruby>a<rp>(</rp><rt>b</rt><rp>)</rp></ruby>',
       '<html><head><title>t</title><body><p>x' => '<html><head><title>t</title></head><body><p>x</p></body></html>'
@@ -372,6 +378,18 @@ RSpec.describe Ruby2html::Converter do
       "<div>\n<x-y><p>a</x-y><div>b</div></div>" => 'line 2: add the missing </p>: what follows may still be inside the <p>',
       # The <div> ended the first <p>, so </p> ends the second.
       "<p><div></div>\n<x-y><p>a</x-y></p>b" => 'line 2: add the missing </p>: what follows may still be inside the <p>',
+      # The <dl> ends the <p> from inside the <x-y>.
+      "<div>\n<p><x-y><dl></dl></x-y><x-y><p></x-y><div><br></div></div>" => 'line 2: add the missing </p>: a <dl> inside already ends the <p>',
+      "<p><x-y><dl></dl></x-y>\n<x-y><p></x-y><div><br></div></p>" =>
+        'line 2: add the missing </p>: what follows may still be inside the <p>',
+      "<ul>\n<li><div><b><li>a</li></b></div></ul>" => 'line 2: add the missing </li>: a <li> inside already ends the <li>',
+      "<table><tr>\n<td><div><td>a</td></div></table>" => 'line 2: add the missing </td>: a <td> inside already ends the <td>',
+      "<ruby>a<rt>\n<p>b</ruby>c" => 'line 2: add the missing </p>: what follows may still be inside the <p>',
+      # The second <button> ended the first, and </button> the second.
+      "<button><button>a</button>\n<p>b</button>c" => 'line 2: add the missing </p>: what follows may still be inside the <p>',
+      # What is between two of them ends as well.
+      "<ul><li><div><li>a</li>\n<p>b</div>c</li></ul>" => 'line 2: add the missing </p>: what follows may still be inside the <p>',
+      "<datalist>\n<p>a</datalist>b" => 'line 2: add the missing </p>: what follows may still be inside the <p>',
       # A browser moves the <p> out of the link.
       "<a>\n<p>a</a>" => 'line 2: add the missing </p>: what follows may still be inside the <p>',
       "<div>\n<x-y><li>a</x-y><i></i></div>" => 'line 2: add the missing </li>: what follows may still be inside the <li>',

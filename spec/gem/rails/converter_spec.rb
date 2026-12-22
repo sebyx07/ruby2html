@@ -277,8 +277,8 @@ RSpec.describe Ruby2html::Converter do
   # same elements. Most are rejected; the others show that is enough.
   describe 'optional end tags' do
     # What may be in what; in any other element, +flow+ may.
-    flow = %i[text br hr div b x-y p p p ul dl table select]
-    content = { ul: %i[li], dl: %i[dt dd], table: %i[tbody tr tr td], tbody: %i[tr], tr: %i[td th],
+    flow = %i[text br hr div section b b x-y x-y ins p p p ul dl table select button object ruby datalist]
+    content = { ul: %i[li], ruby: %i[text rt rt rp], datalist: %i[option], dl: %i[dt dd], table: %i[tbody tr tr td], tbody: %i[tr], tr: %i[td th],
                 select: %i[option optgroup], optgroup: %i[option], option: %i[text] }
     generate = lambda do |random, depth, parent|
       Array.new(random.rand(1..3)) do
@@ -302,6 +302,12 @@ RSpec.describe Ruby2html::Converter do
       Nokogiri::HTML5("<!doctype html>#{html}").xpath('//body//text()[normalize-space()]|//br|//hr').map do |node|
         [node.name, node.text, node.ancestors.map(&:name)]
       end
+    end
+
+    it 'does not put what an ended element had open somewhere else' do
+      source = '<p><x-y><dl></dl></x-y><x-y><p></x-y><div><br></div>'
+      expect { described_class.convert(source) }.to raise_error(described_class::Error, /add the missing <.p>/)
+      expect(described_class.convert('<p><x-y><dl></dl></x-y><x-y><p></p></x-y><div><br></div></p>')).to end_with("  div do\n    br\n  end\nend\n")
     end
 
     it 'ends elements where an HTML5 parser does' do
