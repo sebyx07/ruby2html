@@ -418,7 +418,8 @@ RSpec.describe Ruby2html::Converter do
   end
 
   it 'loads without Rails, Prism or optparse' do
-    files = `#{RbConfig.ruby} -I#{File.expand_path('../../lib/gem', __dir__)} -rruby2html -e "Ruby2html::Converter.convert('<p>x</p>'); puts \\$LOADED_FEATURES"`
+    files = IO.popen([RbConfig.ruby, "-I#{File.expand_path('../../lib/gem', __dir__)}", '-rruby2html', '-e',
+                      "Ruby2html::Converter.convert('<p>x</p>'); puts $LOADED_FEATURES"], &:read)
     expect(files).to include('converter.rb')
     expect(files.lines.grep(%r{/(?:prism|optparse|active_support)\.rb})).to be_empty
   end

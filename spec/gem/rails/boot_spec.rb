@@ -10,7 +10,7 @@ RSpec.describe 'A Rails app with ruby2html' do
     require 'tmpdir'
     require File.join(ARGV[0], 'lib/gem/ruby2html')
 
-    root = File.realpath(Dir.mktmpdir)
+    ROOT = root = File.realpath(Dir.mktmpdir)
     at_exit { FileUtils.rm_rf(root) }
     write = ->(name, text) { FileUtils.mkdir_p(File.dirname("#{root}/#{name}")); File.write("#{root}/#{name}", text) }
     { '' => '', 'engines/shop/' => 'Shop', 'lib/parts/' => 'Part' }.each do |dir, name|
@@ -19,16 +19,18 @@ RSpec.describe 'A Rails app with ruby2html' do
       write["#{folder}#{name.downcase}card.html.rb", 'raise "a template is not a constant"']
     end
     write['engines/shop/app/views/shop/show.html.rb', "h1 'Shop'\nrender Shopcard.new\nrender Partcard.new\nrender Card.new"]
-    Object.const_set(:ShopEngine, Class.new(Rails::Engine) { config.root = "#{root}/engines/shop" })
-    Object.const_set(:App, Class.new(Rails::Application) do
-      config.root = root
+    class ShopEngine < Rails::Engine
+      config.root = "#{ROOT}/engines/shop"
+    end
+    class App < Rails::Application
+      config.root = ROOT
       config.eager_load = ARGV[1] == 'eager'
       config.logger = Logger.new(nil)
       config.secret_key_base = 'x' * 64
       config.hosts.clear
-      config.autoload_paths << "#{root}/lib/parts"
-      config.eager_load_paths << "#{root}/lib/parts"
-    end)
+      config.autoload_paths << "#{ROOT}/lib/parts"
+      config.eager_load_paths << "#{ROOT}/lib/parts"
+    end
     App.initialize!
     Object.const_set(:ShopController, Class.new(ActionController::Base) { def self.name = 'ShopController'; def self.controller_path = 'shop'; def show = nil })
     App.routes.draw { root 'shop#show' }

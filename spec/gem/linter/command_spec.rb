@@ -215,6 +215,7 @@ LinterSpecHelper.describe Ruby2html::Linter::Command do
     end
 
     it 'prints GitHub annotations' do
+      skip 'no such file name on Windows' if Gem.win_platform?
       write('app/a,b:c.html.rb' => "div { h1 'x'; \"100%\n\" }\nimg src: 'x'")
       expect(run('--format', 'github')).to eq(1)
       expect(stdout.string.lines(chomp: true)).to match([

@@ -100,6 +100,7 @@ RSpec.describe Ruby2html::Converter::Command do
   end
 
   it 'keeps the name of a file in the comment above its code' do
+    skip 'no such file name on Windows' if Gem.win_platform?
     write("a\nthrow :ran\n.html" => 'a', 'b.html' => 'b')
     expect(run('.', '--stdout')).to eq(0)
     expect(stdout.string).to eq("# ./a?throw :ran?.html.rb\nplain 'a'\n# b.html.rb\nplain 'b'\n".sub('./', ''))

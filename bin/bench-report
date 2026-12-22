@@ -98,7 +98,7 @@ HOOK = <<~'RUBY'
     if path
       native = defined?(Ruby2html.native?) ? Ruby2html.native? : nil
       File.write(path, JSON.pretty_generate('native' => native, 'peak_rss_kb' => R2HBenchHook.peak_rss_kb,
-                                            'loaded' => $LOADED_FEATURES.grep(%r{/ruby2html(/|\.)}),
+                                            'loaded' => $LOADED_FEATURES.grep(%r{/lib/gem/ruby2html[/.]|/ruby2html/ruby2html\.}),
                                             'labels' => R2HBenchHook::LABELS, 'results' => R2HBenchHook::RESULTS))
     end
   end

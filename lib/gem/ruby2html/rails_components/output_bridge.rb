@@ -230,7 +230,9 @@ module Ruby2html
         def install_view_component(base)
           base.include(ViewComponentView)
           base.include(ViewComponentCapture) unless base.instance_method(:capture).owner == base
-          base.prepend(base.instance_method(:render_in).arity == 1 ? NestedComponentsWithoutOptions : NestedComponents)
+          # Not its arity: JRuby's UnboundMethod says 1 with options, too.
+          options = base.instance_method(:render_in).parameters.any? { |type, _name| type == :keyrest }
+          base.prepend(options ? NestedComponents : NestedComponentsWithoutOptions)
         end
       end
     end
