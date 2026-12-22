@@ -193,12 +193,12 @@ def summary_table(report)
     end
     "| #{name} | #{cells.join(' | ')} |"
   end
-  ["| Pages per second | #{COLUMNS.keys.join(' | ')} |", '|---|--:|--:|--:|', *rows]
+  ["| Per second | #{COLUMNS.keys.join(' | ')} |", '|---|--:|--:|--:|', *rows]
 end
 
 def readme_block(report, charts)
   meta = report['meta']
-  [BLOCK_START, '', '**Higher is better**, in the table and in the chart. The chart shows the first column.', '',
+  [BLOCK_START, '', 'Pages per second, and requests per second in the last column: **higher is better**. The chart shows the first column.', '',
    *summary_table(report), '', *picture(charts.first, 'docs/benchmarks/'), '',
    "Measured with #{meta['ruby'][/\Aruby [\d.]+/].capitalize}#{' with YJIT' if meta['yjit']}, " \
    "#{meta['cpu'] || meta['arch']}, #{Time.parse(meta['time']).utc.strftime('%Y-%m-%d')}. " \

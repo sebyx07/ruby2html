@@ -63,7 +63,7 @@ playground in `site/`. Specs: RSpec under `spec/gem/` (both implementations in o
 
 **Public API and packaging**
 - A breaking change to the public API (the list is in `lib/CLAUDE.md`), that is something removed,
-  renamed or no longer accepted, without an "Upgrading" section in the changelog and a major bump; it
+  renamed or no longer accepted, or a return value that callers cannot use as before, without an "Upgrading" section in the changelog and a major bump; it
   escalates to the owner rather than merging.
 - An intentional output change that the notes do not list. By the owner's rule in `docs/release.md`
   it makes a minor release, not a major one; it belongs under "Upgrading from X.Y".
