@@ -111,14 +111,14 @@ def group(report, name)
 end
 
 RENDER_NAMES = { 'erubi' => 'Erubi (compiled ERB)', 'phlex' => 'Phlex', 'ruby2html' => 'ruby2html (C extension)' }.freeze
-TEMPLATE_NAMES = { 'erubi' => 'ERB', 'html.rb' => '.html.rb (C extension)' }.freeze
+TEMPLATE_NAMES = { 'erubi' => 'ERB', 'html.rb' => 'ruby2html (C extension)' }.freeze
 
 def template_chart(report)
   rows = group(report, 'template_bench (C ext)').filter_map { |r| r.merge('label' => TEMPLATE_NAMES[r['label']]) if TEMPLATE_NAMES.key?(r['label']) }
-  rows << group(report, 'template_bench (pure Ruby)').find { |r| r['label'] == 'html.rb' }.merge('label' => '.html.rb (pure Ruby)')
+  rows << group(report, 'template_bench (pure Ruby)').find { |r| r['label'] == 'html.rb' }.merge('label' => 'ruby2html (pure Ruby)')
   { file: 'template-render', title: 'The same page as a Rails template',
-    subtitle: 'renders per second, higher is better · bench/template_bench.rb',
-    alt: "Bar chart of renders per second: #{rows.sort_by { |r| -r['ips'] }.map { |r| "#{r['label']} #{fmt_num(r['ips'])}" }.join(', ')}.",
+    subtitle: 'pages per second, higher is better · bench/template_bench.rb',
+    alt: "Bar chart of pages per second: #{rows.sort_by { |r| -r['ips'] }.map { |r| "#{r['label']} #{fmt_num(r['ips'])}" }.join(', ')}.",
     bars: ips_bars(rows), table: table(rows) }
 end
 
@@ -127,8 +127,8 @@ def render_chart(report)
   pure = group(report, 'render_bench (pure Ruby)').find { |r| r['label'] == 'ruby2html' }
   rows << pure.merge('label' => 'ruby2html (pure Ruby)') if pure
   { file: 'page-render', title: 'Standalone page render (100-item page)',
-    subtitle: 'renders per second, higher is better · bench/render_bench.rb',
-    alt: "Bar chart of renders per second: #{rows.sort_by { |r| -r['ips'] }.map { |r| "#{r['label']} #{fmt_num(r['ips'])}" }.join(', ')}.",
+    subtitle: 'pages per second, higher is better · bench/render_bench.rb',
+    alt: "Bar chart of pages per second: #{rows.sort_by { |r| -r['ips'] }.map { |r| "#{r['label']} #{fmt_num(r['ips'])}" }.join(', ')}.",
     bars: ips_bars(rows), table: table(rows) }
 end
 
@@ -175,36 +175,32 @@ def picture(chart, dir)
 end
 
 # The README's columns: a title and the benchmark it comes from. Its rows: an
-# engine's name and its label in each of them (nil: not measured there).
-COLUMNS = {
-  'Page as a Rails template' => 'template_bench (C ext)',
-  'Page outside Rails' => 'render_bench (C ext)',
-  'Full Rails request' => 'Rails request (C ext)'
-}.freeze
-ENGINES = {
-  '**ruby2html**' => ['html.rb', 'ruby2html', 'ruby2html .html.rb templates'],
-  'ERB' => %w[erubi erubi ERB],
-  'Slim' => [nil, nil, 'Slim'],
-  'Phlex' => [nil, 'phlex', 'Phlex']
-}.freeze
-
-def fmt_ms(row)
-  row ? "#{format('%.2f', 1000.0 / row['ips'])} ms" : '-'
-end
+# engine's name, the renderer it was measured with, and its label in each
+# benchmark (nil: not measured there).
+COLUMNS = { 'One page, in Rails' => 'template_bench', 'Another page, without Rails' => 'render_bench', 'Full Rails request' => 'Rails request' }.freeze
+ENGINES = [
+  ['**ruby2html, C extension** (default)', 'C ext', ['html.rb', 'ruby2html', 'ruby2html .html.rb templates']],
+  ['ruby2html, pure Ruby (fallback)', 'pure Ruby', ['html.rb', 'ruby2html', nil]],
+  ['ERB', 'C ext', %w[erubi erubi ERB]],
+  ['Slim', 'C ext', [nil, nil, 'Slim']],
+  ['Phlex', 'C ext', [nil, 'phlex', 'Phlex']]
+].freeze
 
 def summary_table(report)
-  results = COLUMNS.values.map { |name| group(report, name).group_by { |r| r['label'] } }
-  rows = ENGINES.map do |name, labels|
-    cells = labels.zip(results).map { |label, rows_by_label| fmt_ms(label && rows_by_label.fetch(label).first) }
+  rows = ENGINES.map do |name, renderer, labels|
+    cells = labels.zip(COLUMNS.values).map do |label, benchmark|
+      fmt_num(label && group(report, "#{benchmark} (#{renderer})").find { |r| r['label'] == label }.fetch('ips'))
+    end
     "| #{name} | #{cells.join(' | ')} |"
   end
-  ["| | #{COLUMNS.keys.join(' | ')} |", '|---|--:|--:|--:|', *rows]
+  ["| Per second | #{COLUMNS.keys.join(' | ')} |", '|---|--:|--:|--:|', *rows]
 end
 
 def readme_block(report, charts)
   meta = report['meta']
-  [BLOCK_START, '', *summary_table(report), '', *picture(charts.first, 'docs/benchmarks/'), '',
-   "Lower is better in the table, higher in the chart. #{meta['ruby'][/\Aruby [\d.]+/].capitalize}#{' with YJIT' if meta['yjit']}, " \
+  [BLOCK_START, '', 'Pages per second, and requests per second in the last column: **higher is better**. The chart shows the first column.', '',
+   *summary_table(report), '', *picture(charts.first, 'docs/benchmarks/'), '',
+   "Measured with #{meta['ruby'][/\Aruby [\d.]+/].capitalize}#{' with YJIT' if meta['yjit']}, " \
    "#{meta['cpu'] || meta['arch']}, #{Time.parse(meta['time']).utc.strftime('%Y-%m-%d')}. " \
    '[All numbers](docs/benchmarks/README.md).', '', BLOCK_END].join("\n")
 end

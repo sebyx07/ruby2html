@@ -10,20 +10,20 @@ Newer numbers, on x86_64 and arm64: the runs of the [benchmark workflow](https:/
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="template-render-dark.svg">
-  <img src="template-render-light.svg" alt="Bar chart of renders per second: .html.rb (C extension) 9,548, ERB 5,427, .html.rb (pure Ruby) 3,955." width="760">
+  <img src="template-render-light.svg" alt="Bar chart of pages per second: ruby2html (C extension) 9,548, ERB 5,427, ruby2html (pure Ruby) 3,955." width="760">
 </picture>
 
 | Benchmark | i/s | ms / call | allocs / call | vs fastest |
 |---|--:|--:|--:|--:|
-| .html.rb (C extension) | 9,548 ± 1.1% | 0.1047 | 215 | fastest |
+| ruby2html (C extension) | 9,548 ± 1.1% | 0.1047 | 215 | fastest |
 | ERB | 5,427 ± 1.1% | 0.1843 | 609 | 1.76x slower |
-| .html.rb (pure Ruby) | 3,955 ± 0.8% | 0.2528 | 1,342 | 2.41x slower |
+| ruby2html (pure Ruby) | 3,955 ± 0.8% | 0.2528 | 1,342 | 2.41x slower |
 
 ## Standalone page render (100-item page)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="page-render-dark.svg">
-  <img src="page-render-light.svg" alt="Bar chart of renders per second: Erubi (compiled ERB) 7,198, ruby2html (C extension) 6,046, ruby2html (pure Ruby) 1,960, Phlex 445." width="760">
+  <img src="page-render-light.svg" alt="Bar chart of pages per second: Erubi (compiled ERB) 7,198, ruby2html (C extension) 6,046, ruby2html (pure Ruby) 1,960, Phlex 445." width="760">
 </picture>
 
 | Benchmark | i/s | ms / call | allocs / call | vs fastest |
