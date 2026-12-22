@@ -568,7 +568,19 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
       "a 'x', href: »url unless url == nil",
       "url = '/' if url == '/old'\na 'x', href: »url",
       "case url when '/a' then p 'a' else a 'x', href: »url end",
-      "case when allowed?(url) then p 'a' else a 'x', href: »url end"
+      "case when allowed?(url) then p 'a' else a 'x', href: »url end",
+      # Something derived from the value says nothing about it.
+      "case url.length when 10 then a 'x', href: »url end",
+      "a 'x', href: »url if url.length == 10",
+      "a 'x', href: »url if [10, 20].include?(url.size)",
+      "a 'x', href: »url if url.length.positive?",
+      "a 'x', href: »url if url.split('/').last == 'x'",
+      # What a rescue may start with.
+      "begin; raise 'retry'; rescue; a 'x', href: »url; end",
+      "begin; raise Bad unless allowed?(url); rescue Bad; a 'x', href: »url; end",
+      "url = '/'\nbegin; url = params[:u]; raise 'x'; rescue; a 'x', href: »url; end",
+      "begin; url = '/'; foo; rescue A; p 'a'; rescue B; a 'x', href: »url; end",
+      "begin; raise Bad unless allowed?(url); rescue Bad; p 'x'; end\na 'x', href: »url"
     ].map { |source| "url = params[:url]\n#{source}" }
     accepts(*[
       "a 'x', href: url if allowed?(url)",
@@ -589,6 +601,16 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
       "a 'x', href: url if URI(url).host == request.host",
       "case url when '/a', '/b' then a 'x', href: url end",
       "case when allowed?(url) then a 'x', href: url end",
+      "a 'x', href: url if url.to_s.strip.start_with?('/')",
+      "a 'x', href: url if url[0] == '/'",
+      "case url.split(':').first when 'mailto', 'tel' then a 'x', href: url end",
+      "a 'x', href: url if HOSTS.include?(URI(url).host)",
+      "case URI(url).scheme when 'ftp' then a 'x', href: url end",
+      "a 'x', href: url if allowed?(url: url)",
+      "begin; raise Bad unless allowed?(url); a 'x', href: url; rescue Bad; p 'x'; end",
+      "begin; raise Bad unless allowed?(url); rescue Bad; return; end\na 'x', href: url",
+      "begin; url = '/' unless allowed?(url); rescue A; url = '/a'; rescue B; url = '/b'; end\na 'x', href: url",
+      "raise 'x' unless allowed?(url)\nbegin; foo; rescue; a 'x', href: url; end",
       # Which outcome is the good one? These ask for something bad, by the look of it.
       "a 'x', href: url unless url.start_with?('javascript:')",
       "return if external?(url)\na 'x', href: url",

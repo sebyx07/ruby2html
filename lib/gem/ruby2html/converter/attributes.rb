@@ -31,7 +31,8 @@ module Ruby2html
 
       # An argument to be. +name+ is a String, a Literal::Text for one with ERB
       # in it, or nil for Keywords. +effect+: see RubyCode#effect.
-      Entry = Struct.new(:name, :value, :effect) do
+      # +sure+: whether it is written in any case, whatever its code gives.
+      Entry = Struct.new(:name, :value, :effect, :sure) do
         # `data` for data-user-id
         def group
           name[GROUPED, 1] if name.is_a?(String)
@@ -43,11 +44,6 @@ module Ruby2html
 
         def unknown?
           keywords? && value.names.nil?
-        end
-
-        # Whether it is there in any case, and by which name
-        def sure?
-          name.is_a?(String) && !value.is_a?(Conditional)
         end
       end
 
@@ -104,10 +100,17 @@ module Ruby2html
               effect = @code.effect(tags_in(item))
               next left_out(effect, item.offset) if set?(seen, name, item.offset)
 
-              entries << Entry.new(name, value(item), effect)
+              entries << Entry.new(name, value(item), effect, name.is_a?(String) && sure?(item))
               seen[name] = true
             end
           end
+        end
+
+        # A value that is all code may be nil: no attribute in ruby2html, though
+        # an empty one in ERB.
+        def sure?(attribute)
+          nodes = attribute.value.to_a
+          nodes.empty? || nodes.any? { |node| node.is_a?(Text) && !node.value.strip.empty? }
         end
 
         def tags_in(attribute)
@@ -128,7 +131,7 @@ module Ruby2html
           return entries if entries.one?
 
           *others, unknown = entries
-          unless unknown.unknown? && others.all? { |entry| entry.sure? && !entry.group && !%w[data aria].include?(entry.name) }
+          unless unknown.unknown? && others.all? { |entry| entry.sure && !entry.group && !%w[data aria].include?(entry.name) }
             raise @source.error('tag.attributes may set an attribute of the tag as well: give it all of them', offset_of_keywords(items))
           end
           return [unknown, *others] unless @code.ordered?(unknown.effect, others.map(&:effect).max)

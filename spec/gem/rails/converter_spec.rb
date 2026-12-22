@@ -142,6 +142,11 @@ RSpec.describe Ruby2html::Converter do
       <% if 1 > 2 %><p>a</p><% elsif 2 > 1 %><p>b</p><% else %><p>c</p><% end %>
       <% unless 1 > 2 %>u<% end %>
     ERB
+    'tag.attributes with names nobody sees' => <<~ERB,
+      <% [{ id: nil }, { id: 'later', title: nil, lang: 'x' }, { class: %w[b c], title: 'y' }].each do |more| %>
+        <i id="first" class="a <%= nil %>" <%= tag.attributes(**more) %>>x</i>
+      <% end %>
+    ERB
     'variables and jumps' => <<~ERB,
       <div><% total = 0 %><% [1, 2, 3].each do |n| %><% next if n == 2 %><p><% total += n %><%= n %></p><% end %></div>
       <p><%= total %></p>
@@ -216,6 +221,18 @@ RSpec.describe Ruby2html::Converter do
     controller.helper(Module.new { def title = 'from the helper' })
     expect(controller.render(template: 'spec/show', layout: false)).to include('<h2>from the helper</h2>')
     expect(controller.render(template: 'spec/new', layout: false)).to eq(controller.render(template: 'spec/show', layout: false))
+  end
+
+  # What `convert --write` and llms.txt say about the originals
+  it 'is not what Rails renders while the .html.erb file is there' do
+    Dir.mktmpdir do |views|
+      render = -> { ActionView::Base.with_empty_template_cache.with_view_paths([views]).render(template: 'page', formats: [:html]) }
+      File.write("#{views}/page.html.erb", 'old')
+      File.write("#{views}/page.html.rb", "plain 'new'")
+      expect(render.call).to eq('old')
+      File.delete("#{views}/page.html.erb")
+      expect(render.call).to eq('new')
+    end
   end
 
   it 'keeps strict locals' do

@@ -17,6 +17,7 @@ module Ruby2html
         @root = root
         @read = read
         @name = read.name
+        @raised = []
       end
 
       # The nodes that are assigned.
@@ -44,26 +45,45 @@ module Ruby2html
             held = follow(node.left, held)
             goes_on = node.is_a?(Prism::AndNode)
             unvouched(node.left, !goes_on, held) | follow(node.right, unvouched(node.left, goes_on, held))
-          when Prism::BlockNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode, Prism::RescueNode
+          when Prism::BeginNode then follow_begin(node, held)
+          when Prism::BlockNode, Prism::WhileNode, Prism::UntilNode, Prism::ForNode
             held | follow_children(node, held) # may not run
           when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode then held # variables of their own
-          else
+          when Prism::ReturnNode, Prism::NextNode, Prism::BreakNode
+            follow_children(node, held)
+            [] # nothing comes after it
+          when Prism::CallNode
             after = follow_children(node, held)
-            leaves?(node) ? [] : after
-          end
-        end
+            return after unless node.name == :raise && node.receiver.nil?
 
-        # Does nothing come after it?
-        def leaves?(node)
-          case node
-          when Prism::ReturnNode, Prism::NextNode, Prism::BreakNode then true
-          when Prism::CallNode then node.name == :raise && node.receiver.nil?
-          else false
+            @raised |= after
+            []
+          else follow_children(node, held)
           end
         end
 
         def follow_children(node, held)
-          node.compact_child_nodes.inject(held) { |values, child| follow(child, values) }
+          follow_all(node.compact_child_nodes, held)
+        end
+
+        def follow_all(nodes, held)
+          nodes.compact.inject(held) { |values, node| follow(node, values) }
+        end
+
+        # A rescue may start with what was held before the body, after it, or at a
+        # `raise` in it. `retry` and `throw` are not followed.
+        def follow_begin(node, held)
+          outer = @raised
+          @raised = []
+          after = follow_all([node.statements, node.else_clause], held)
+          raised = held | after | @raised
+          @raised = outer
+          arms = [node.rescue_clause].compact
+          until arms.empty?
+            arms, own = arms.first.compact_child_nodes.partition { |child| child.is_a?(Prism::RescueNode) }
+            after |= follow_all(own, raised)
+          end
+          follow_all([node.ensure_clause], after)
         end
 
         def follow_if(node, held)

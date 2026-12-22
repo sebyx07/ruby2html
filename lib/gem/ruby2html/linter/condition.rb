@@ -47,7 +47,7 @@ module Ruby2html
 
         # `case url when '/a'`
         def outcomes_of_comparison
-          reads?(@subject) ? [true, UNCLEAR.match?(@node.location.slice)] : [false, false]
+          value?(@subject) ? [true, UNCLEAR.match?(@node.location.slice)] : unclear(@subject)
         end
 
         def combine(node)
@@ -56,9 +56,8 @@ module Ruby2html
 
         def outcomes_of_call(call)
           return outcomes(call.receiver).reverse if call.name == :!
+          # `URI(url).host.nil?` isn't about the value, but about what a check made of it.
           return unclear(call) if !question?(call) || UNCLEAR.match?(call.location.slice)
-          # `URI(url).host.nil?`: not about the value, but about what a check made of it.
-          return unclear(call) if call.receiver && asked?(call.receiver) && !COMPARISONS.include?(call.name)
 
           NEGATIVE.include?(call.name) ? [false, true] : [true, false]
         end
@@ -74,13 +73,24 @@ module Ruby2html
 
         # `safe?(url)`, `HOSTS.include?(url)`, `url.start_with?('/')`, `url == '/'`
         def question?(call)
-          return true if call.arguments && reads?(call.arguments)
+          return true if call.arguments && given?(call.arguments)
 
-          !call.receiver.nil? && reads?(call.receiver) && (COMPARISONS.include?(call.name) || call.name.end_with?('?'))
+          value?(call.receiver) && (COMPARISONS.include?(call.name) || call.name.end_with?('?'))
         end
 
-        def reads?(node)
-          (node.is_a?(Prism::LocalVariableReadNode) && node.name == @name) || node.compact_child_nodes.any? { |child| reads?(child) }
+        # The value itself is among these arguments, also as `url: url`.
+        def given?(node)
+          value?(node) || (!node.is_a?(Prism::CallNode) && node.compact_child_nodes.any? { |child| given?(child) })
+        end
+
+        # The variable, or text that starts as it does. Its length says nothing
+        # about where a URL leads.
+        def value?(node)
+          case node
+          when Prism::LocalVariableReadNode then node.name == @name
+          when Prism::CallNode then Names::SAME_START.include?(node.name) && value?(node.receiver)
+          else false
+          end
         end
     end
   end

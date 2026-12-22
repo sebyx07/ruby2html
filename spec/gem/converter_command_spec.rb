@@ -53,7 +53,7 @@ RSpec.describe Ruby2html::Converter::Command do
       )
       expect(File.read('app/b/_c.html.rb')).to eq("p 'c'\n")
       expect(stdout.string.lines.map(&:chomp)).to include('app/a.html.erb -> app/a.html.rb', 'app/d.html -> app/d.html.rb')
-      expect(stderr.string).to start_with("6 converted, 0 failed\nRails renders the .erb file while both exist")
+      expect(stderr.string).to start_with("6 converted, 0 failed\nRails renders the .erb files as long as")
       expect(Dir['app/**/*.{erb,html}'].size).to eq(8)
     end
 
@@ -67,15 +67,20 @@ RSpec.describe Ruby2html::Converter::Command do
       expect(File.read('a.html.rb')).to eq("p 'a'\n")
     end
 
-    it 'deletes what it converted, and only that, with --delete' do
-      write('a.html.erb' => '<p>a</p>', 'b.html.erb' => '<p>', 'c.html.erb' => '</p>', 'd.html.erb' => 'd', 'd.html.rb' => 'mine')
-      expect(run('.', '--write', '--delete')).to eq(1)
-      expect(Dir['*'].sort).to eq(%w[a.html.rb b.html.rb c.html.erb d.html.erb d.html.rb])
-      expect(stderr.string).to end_with("2 converted, 2 failed\n")
+    it 'says that Rails goes on with the originals, where it does' do
+      originals = "Rails renders the .erb files as long as they are there: look through the new files, then remove the .erb files, for example with git rm.\n"
+      write('a.html.erb' => 'a', 'b.html' => 'b', 'c.erb' => 'c', 'd.html.erb' => '</p>', 'e.html+phone.erb' => 'e')
+      { %w[a.html.erb b.html] => true, %w[e.html+phone.erb] => true, %w[b.html c.erb d.html.erb] => false }.each do |paths, said|
+        stderr.truncate(0)
+        stderr.rewind
+        run(*paths, '--write', '--force')
+        expect(stderr.string.end_with?(originals)).to be(said), paths.inspect
+      end
+      expect(Dir['*'].sort).to eq(%w[a.html.erb a.html.rb b.html b.html.rb c.erb c.html.rb d.html.erb e.html+phone.erb e.html+phone.rb])
     end
   end
 
-  # Neither a template nor a file it would replace may be lost.
+  # A file that is replaced may not be lost, or half written.
   describe 'the files that are there' do
     def files
       paths = Dir.glob('**/*', File::FNM_DOTMATCH).select { |path| File.file?(path) }.sort
@@ -90,30 +95,19 @@ RSpec.describe Ruby2html::Converter::Command do
       end
     end
 
-    it 'stay when two templates would become the same file' do
-      before = { 'a.htm' => '<p>1</p>', 'a.html' => '<p>2</p>', 'c/B.html' => '<p>3</p>', 'c/b.erb' => '<p>4</p>', 'd.html' => '<p>5</p>', 'a.html.rb' => 'mine' }
-      write(before)
-      expect(run('.', '--write', '--force', '--delete')).to eq(1)
-      expect(files).to eq(before.except('d.html').merge('d.html.rb' => "p '5'\n"))
-      expect(stderr.string).to eq(<<~TEXT)
-        a.htm: a.html is converted to a.html.rb as well: rename one of them
-        a.html: a.htm is converted to a.html.rb as well: rename one of them
-        c/B.html: c/b.erb is converted to c/b.html.rb as well: rename one of them
-        c/b.erb: c/B.html is converted to c/B.html.rb as well: rename one of them
-        1 converted, 4 failed
-      TEXT
-      expect(run('a.htm', 'a.html', '--check')).to eq(1)
-    end
-
-    # On macOS `É.html` and `é.htm` have one target. No comparison of names
-    # knows that for sure, so here they pass it.
-    it 'stay when only the file system knows that two targets are one' do
-      write('a.htm' => '<p>1</p>', 'a.html' => '<p>2</p>', 'a.html.rb' => 'old')
-      command = described_class.new(StringIO.new, stdout, stderr)
-      allow(command).to receive(:rivals).and_return({})
-      expect(command.run(%w[. --write --force --delete])).to eq(1)
-      expect(files).to eq('a.html' => '<p>2</p>', 'a.html.rb' => "p '1'\n")
-      expect(stderr.string).to eq("a.html: a.html.rb is what a.htm was converted to: rename one of them\n1 converted, 1 failed\n")
+    # The targets are two spellings of one file, as `É.html.rb` and `é.html.rb`
+    # are on macOS. Only the file system knows.
+    it 'stay when another template became the same file' do
+      write('b/a.html' => '<p>1</p>', 'b/a.htm' => '<p>2</p>')
+      File.symlink('b', 'c')
+      [%w[--write], %w[--write --force]].each do |options|
+        FileUtils.rm_f('b/a.html.rb')
+        stderr.truncate(0)
+        stderr.rewind
+        expect(run('b/a.html', 'c/a.htm', *options)).to eq(1)
+        expect(File.read('b/a.html.rb')).to eq("p '1'\n")
+        expect(stderr.string).to eq("c/a.htm: c/a.html.rb is what b/a.html was converted to: rename one of them\n1 converted, 1 failed\n")
+      end
     end
 
     it 'are converted once, however often they are given' do
@@ -127,7 +121,7 @@ RSpec.describe Ruby2html::Converter::Command do
       before = { 'a.html' => "<p>#{'a' * 5000}</p>", 'a.html.rb' => 'mine', 'b.html' => "<p>#{'b' * 5000}</p>" }
       write(before)
       lib = File.expand_path('../../lib/gem', __dir__)
-      code = "trap('XFSZ', 'IGNORE'); require 'ruby2html'; exit Ruby2html::CLI.run(%w[convert . --write --force --delete])"
+      code = "trap('XFSZ', 'IGNORE'); require 'ruby2html'; exit Ruby2html::CLI.run(%w[convert . --write --force])"
       _, error, status = Open3.capture3(RbConfig.ruby, "-I#{lib}", '-e', code, rlimit_fsize: 2000)
       expect(status.exitstatus).to eq(1)
       expect(error).to match(/^a.html: File too large.*^b.html: File too large.*^0 converted, 2 failed$/m)
@@ -138,7 +132,7 @@ RSpec.describe Ruby2html::Converter::Command do
       before = { 'a.html' => '<p>a</p>', 'a.html.rb' => 'mine' }
       write(before)
       allow(File).to receive(:rename).and_raise(Interrupt)
-      expect { run('a.html', '--write', '--force', '--delete') }.to raise_error(Interrupt)
+      expect { run('a.html', '--write', '--force') }.to raise_error(Interrupt)
       expect(files).to eq(before)
     end
 
@@ -157,7 +151,7 @@ RSpec.describe Ruby2html::Converter::Command do
       write(before)
       File.chmod(0o444, 'a.html.rb')
       File.chmod(0o555, 'b')
-      expect(run('.', '--write', '--force', '--delete')).to eq(1)
+      expect(run('.', '--write', '--force')).to eq(1)
       expect(stderr.string).to match(%r{\Aa.html: a.html.rb is read-only\nb/c.html: Permission denied.*\nb/d.html: Permission denied.*\n0 converted, 3 failed})
       expect(files).to eq(before)
     ensure
@@ -172,7 +166,7 @@ RSpec.describe Ruby2html::Converter::Command do
       File.symlink('c.txt', 'b.html.rb')
       File.symlink('nowhere', 'd.html.rb')
       write('d.html' => '<p>d</p>')
-      expect(run('.', '--write', '--force', '--delete')).to eq(1)
+      expect(run('.', '--write', '--force')).to eq(1)
       expect(stderr.string).to include("a.html: a.html.rb is not a regular file\n", "b.html: b.html.rb is not a regular file\n", 'd.html: d.html.rb is not')
       expect(files).to include(before)
       expect(File.readlink('b.html.rb')).to eq('c.txt')
@@ -181,59 +175,8 @@ RSpec.describe Ruby2html::Converter::Command do
     it 'stay when they appear while the template is converted' do
       write('a.html' => '<p>a</p>')
       meanwhile { File.write('a.html.rb', 'mine') }
-      expect(run('a.html', '--write', '--delete')).to eq(1)
+      expect(run('a.html', '--write')).to eq(1)
       expect(files).to eq('a.html' => '<p>a</p>', 'a.html.rb' => 'mine')
-    end
-
-    it 'stay when the template changes while it is converted' do
-      write('a.html' => '<p>a</p>')
-      meanwhile { File.write('a.html', '<p>edited</p>') }
-      expect(run('a.html', '--write', '--delete')).to eq(1)
-      expect(files).to eq('a.html' => '<p>edited</p>', 'a.html.rb' => "p 'a'\n")
-      expect(stderr.string).to start_with("a.html: changed while it was converted: not deleted\n")
-    end
-  end
-
-  describe 'a template that is saved while it is deleted' do
-    def files
-      Dir.children('.').sort.to_h { |path| [path.sub(/(?<=ruby2html-)\w+/, 'x'), File.read(path)] }
-    end
-
-    before { write('a.html' => '<p>a</p>') }
-
-    it 'stays when the editor put another file in its place' do
-      # Right after the command has read it for the last time
-      allow(File).to receive(:binread).and_wrap_original do |original, path|
-        original.call(path).tap do
-          next if path == 'a.html'
-
-          File.write('new', '<p>saved</p>')
-          File.rename('new', 'a.html')
-        end
-      end
-      expect(run('a.html', '--write', '--delete')).to eq(1)
-      expect(files).to eq('a.html' => '<p>saved</p>', 'a.html.rb' => "p 'a'\n")
-      expect(stderr.string).to start_with("a.html: changed while it was converted: not deleted\n")
-    end
-
-    it 'stays when the command is interrupted' do
-      allow(File).to receive(:delete).and_raise(Interrupt)
-      expect { run('a.html', '--write', '--delete') }.to raise_error(Interrupt)
-      expect(files.values).to include('<p>a</p>')
-    end
-
-    it 'stays under another name when both versions have to' do
-      reads = 0
-      allow(File).to receive(:binread).and_wrap_original do |original, path|
-        content = original.call(path)
-        next content if (reads += 1) == 1
-
-        File.write('a.html', '<p>saved</p>') # and what was put aside is another version as well
-        '<p>b</p>'
-      end
-      expect(run('a.html', '--write', '--delete')).to eq(1)
-      expect(files).to eq('a.html' => '<p>saved</p>', 'a.html.rb' => "p 'a'\n", 'a.html.ruby2html-x' => '<p>a</p>')
-      expect(stderr.string).to match(/^a.html: changed while it was converted: not deleted \(an older version is in a.html.ruby2html-\w+\)$/)
     end
   end
 
@@ -300,7 +243,7 @@ RSpec.describe Ruby2html::Converter::Command do
       [] => 'a file, a directory or - for stdin',
       ['.'] => '--write, --check or --stdout for more than one file',
       %w[a.html b.html] => '--write, --check or --stdout for more than one file',
-      %w[a.html --delete] => '--delete only makes sense with --write',
+      %w[a.html --delete] => 'invalid option: --delete',
       %w[a.html --stdout --force] => '--force only makes sense with --write',
       %w[- --write] => '- (stdin) can only be converted to stdout',
       %w[--nope] => 'invalid option: --nope'

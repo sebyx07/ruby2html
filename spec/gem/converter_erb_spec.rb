@@ -553,6 +553,7 @@ RSpec.describe Ruby2html::Converter, 'with ERB' do
       '<p id="x" <% if a %>class="b" title="<%= c %>"<% end %>></p>' => "p id: 'x', **(a ? { class: 'b', title: c } : {})",
       '<p <%= tag.attributes id: 1, data: { a: b } %>></p>' => 'p id: 1, data: { a: b }',
       '<p id="1" <%= tag.attributes(**c) if d %>></p>' => 'p(**(d ? { **c } : {}), id: 1)',
+      '<p id="" class="a <%= b %>" <%= tag.attributes(**c) %>></p>' => %q(p(**c, id: '', class: "a #{b}")),
       "<p\n  <%# why %>\n  id=\"a\"></p>" => "# why\np id: 'a'",
       '<p <% a = 1 %> id="<%= a %>"></p>' => "a = 1\np id: a"
     })
@@ -603,7 +604,7 @@ RSpec.describe Ruby2html::Converter, 'with ERB' do
     end
 
     {
-      '<i id="<%= x.shift %>" <%= tag.attributes(**y(x)) %>></i>' =>
+      '<i id="a<%= x.shift %>" <%= tag.attributes(**y(x)) %>></i>' =>
         'the attributes have to change places, which their values may notice: assign them to variables above the tag',
       # disabled: false leaves the attribute out, and the second one counts
       '<input <%= tag.attributes(disabled: false) %> disabled>' =>
@@ -612,12 +613,19 @@ RSpec.describe Ruby2html::Converter, 'with ERB' do
         'the attribute data is in the tag twice, once from tag.attributes: a browser takes the first that is there, so leave one out',
       '<i <%= tag.attributes(**x) %> id="a"></i>' =>
         'tag.attributes may set an attribute of the tag as well: give it all of them',
+      # id: nil would leave the attribute out, and with it that of x
+      '<i id="<%= y %>" <%= tag.attributes(**x) %>></i>' =>
+        'tag.attributes may set an attribute of the tag as well: give it all of them',
+      '<i class=" <%= y %> " <%= tag.attributes(**x) %>></i>' =>
+        'tag.attributes may set an attribute of the tag as well: give it all of them',
       '<i data-a="1" <%= tag.attributes(**x) %>></i>' =>
         'tag.attributes may set an attribute of the tag as well: give it all of them',
       '<i <% if y %>id="a"<% end %> <%= tag.attributes(**x) %>></i>' =>
         'tag.attributes may set an attribute of the tag as well: give it all of them',
       # A browser ignores the second id, but ERB runs its code.
       '<i id="a" <% if (n += 1) %>id="b"<% end %>></i><%= n %>' =>
+        'code that changes something is in attributes that are left out: move it above the tag',
+      '<i id="a" id="<%= io.sysread(1) %>"></i><%= io.pos %>' =>
         'code that changes something is in attributes that are left out: move it above the tag',
       '<i id="a" id="<%= n += 1 %>"></i>' =>
         'code that changes something is in attributes that are left out: move it above the tag',

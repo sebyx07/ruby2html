@@ -66,7 +66,8 @@ module Ruby2html
         first last fetch dig compact flatten reverse sort uniq read root expand_path t translate l localize json_escape
       NAMES
       # They hand on the text they are called on, from its first character.
-      SAME_START = set('[] fetch dig require permit to_s to_str strip chomp squish downcase presence html_safe freeze dup + concat')
+      SAME_START = set('[] fetch dig require permit to_s to_str strip lstrip chomp squish downcase presence html_safe freeze dup + concat
+                          first slice split')
 
       # The block runs for each element and its value is ignored.
       ITERATORS = set(<<~NAMES)

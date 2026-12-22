@@ -43,7 +43,7 @@ module Ruby2html
           created = complete = false
           File.open(@path, File::WRONLY | File::CREAT | File::EXCL) do |file|
             created = true
-            save(file, code)
+            file.write(code)
           end
           complete = true
         ensure
@@ -54,18 +54,12 @@ module Ruby2html
           require 'tempfile'
           old = File.stat(@path)
           Tempfile.create('.ruby2html', File.dirname(@path)) do |file|
-            save(file, code)
+            file.write(code)
             keep_owner(file, old)
             file.chmod(old.mode & 0o7777)
             file.close
             File.rename(file.path, @path)
           end
-        end
-
-        # On the disk, not only in its cache: the template may be deleted next.
-        def save(file, code)
-          file.write(code)
-          file.fsync
         end
 
         def keep_owner(file, old)

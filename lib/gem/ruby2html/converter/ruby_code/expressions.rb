@@ -27,13 +27,13 @@ module Ruby2html
         # and `badge(x)` are what templates are made of, and treating them as
         # `x.shift` would tear apart each tag that has two. llms.txt says so.
         CHANGES = %i[
-          clear cycle delete_if getbyte getc gets increment keep_if next pop read readbyte readchar readline readlines rehash
-          reset_cycle rewind shift
+          clear cycle delete_if getbyte getc gets increment keep_if next pop read readbyte readchar readline readlines readpartial
+          rehash reset_cycle rewind shift sysread
         ].to_set.freeze
         # These need an argument for it: `row.store` is not Hash#store.
         CHANGES_WITH_ARGUMENT = %i[
           << []= add add? append concat delete delete? delete_at fill force_encoding insert prepend print printf push putc puts
-          replace seek setbyte store subtract syswrite unshift update write
+          read_nonblock replace seek setbyte store subtract sysseek syswrite ungetbyte ungetc unshift update write write_nonblock
         ].to_set.freeze
 
         # What takes no parentheses as an argument (see #simple? for the rest).
