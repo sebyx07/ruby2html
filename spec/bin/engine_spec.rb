@@ -90,6 +90,18 @@ RSpec.describe 'bin/engine' do
     expect(calls['cp'].grep(/ignored/)).to be_empty
   end
 
+  it 'follows no link to another place that took the place of a tracked directory' do
+    Dir.mktmpdir('elsewhere') do |elsewhere|
+      File.write(File.join(elsewhere, 'tracked.rb'), 'private')
+      FileUtils.rm_rf(File.join(project, 'lib'))
+      File.symlink(elsewhere, File.join(project, 'lib'))
+      _status, calls = engine('jruby')
+
+      expect(calls['cp']).to include('lib', 'bin/engine') # the link itself
+      expect(calls['cp'].grep(%r{\Alib/})).to be_empty
+    end
+  end
+
   it 'removes the container when the files cannot be copied into it' do
     status, calls = engine('jruby', R2H_DOCKER_CP: '1')
 

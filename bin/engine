@@ -88,11 +88,20 @@ container=$(docker create --rm --init ${tty[@]+"${tty[@]}"} ${interactive[@]+"${
   ' sh "$@")
 trap 'docker rm --force "$container" >/dev/null' EXIT
 
+root=$(pwd -P)
 git ls-files -z --cached --others --exclude-standard |
-  while IFS= read -r -d '' file; do
+  while IFS= read -r -d '' file; do # in bash 3.2 as well, for macOS
     # Only files: a deleted one is still in the index, and a directory in the place of a tracked
-    # file would go in with everything git ignores in it.
-    if [ -f "$file" ] || [ -L "$file" ]; then printf '%s\0' "$file"; fi
+    # file would go in with everything git ignores in it. Nothing through a link to elsewhere.
+    [ -f "$file" ] || [ -L "$file" ] || continue
+    directory=.
+    [[ $file != */* ]] || directory=${file%/*}
+    if [ "$directory" != "${last-}" ]; then # git lists a directory's files together
+      last=$directory
+      real=$(cd "$directory" && pwd -P)
+    fi
+    [ "$directory" = . ] || [ "$real" = "$root/$directory" ] || continue
+    printf '%s\0' "$file"
   done |
   tar --null -T - -cf - |
   docker cp - "$container:/work" >/dev/null

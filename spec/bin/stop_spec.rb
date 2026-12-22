@@ -40,7 +40,7 @@ RSpec.describe 'bin/stop' do
   end
 
   it 'stops the server of this checkout, also while it boots' do
-    ['puma 8.1.3 (tcp://localhost:3000) [app]', 'ruby bin/rails server', '/opt/ruby/bin/ruby bin/rails s -p 4000'].each do |title|
+    ['puma 8.1.3 (tcp://localhost:3000) [app]', 'ruby bin/rails server', '/opt/ruby/bin/ruby --yjit bin/rails s -p 4000'].each do |title|
       server = start(title, project)
 
       expect(stop).to include('stopped')
@@ -53,6 +53,7 @@ RSpec.describe 'bin/stop' do
       ['puma 8.1.3 (tcp://localhost:3000) [app]', elsewhere],
       ['ruby bin/rails console', project],
       ['ruby bin/rails runner server.rb', project],
+      ['ruby bin/rails runner puts "rails server ready"', project],
       ['vim config/puma.rb', project]
     ].each do |title, dir|
       other = start(title, dir)

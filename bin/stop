@@ -13,7 +13,7 @@ pid=$(cat tmp/pids/server.pid 2>/dev/null) || none
 # server of another checkout or a console of this one. The server is `rails server` until Puma has
 # set its title, and runs in this directory. (macOS has no /proc.)
 directory() { readlink "/proc/$pid/cwd" 2>/dev/null || lsof -a -p "$pid" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'; }
-is_server() { ps -o args= -p "$pid" 2>/dev/null | grep -Eq '^puma |rails (server|s)( |$)' && [ "$(directory)" = "$(pwd -P)" ]; }
+is_server() { ps -o args= -p "$pid" 2>/dev/null | grep -Eq '^(puma|[^ ]*ruby[^ ]*( -[^ ]+)* ([^ ]*/)?rails (server|s))( |$)' && [ "$(directory)" = "$(pwd -P)" ]; }
 
 is_server || none
 kill "$pid"
