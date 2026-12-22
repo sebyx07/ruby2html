@@ -17,7 +17,16 @@ RSpec.describe Ruby2html::Converter do
   html5 = defined?(Nokogiri::HTML5)
   define_method(:parse) do |html|
     parser = html5 ? Nokogiri::HTML5 : Nokogiri::HTML4
+    html = first_attributes(html) unless html5
     html.match?(/<html/i) ? parser.parse(html) : parser.fragment(html)
+  end
+
+  # Of attributes with the same name a browser takes the first, JRuby's parser the last.
+  def first_attributes(html)
+    html.gsub(/<[a-z][^\s>]*(?:\s+[^\s=>]+(?:="[^"]*")?)+\s*>/i) do |tag|
+      names = Set.new
+      tag.gsub(/\s+([^\s=>]+)(?:="[^"]*")?/) { |attribute| names.add?($1) ? attribute : '' }
+    end
   end
 
   def needs_prism
