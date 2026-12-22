@@ -2,7 +2,7 @@ content_for :title, "New <%= human_name.downcase %>"
 
 h1 "New <%= human_name.downcase %>"
 
-render "form", <%= singular_table_name %>: @<%= singular_table_name %>
+render "<%= form_partial %>", <%= singular_table_name %>: @<%= singular_table_name %>
 
 br
 

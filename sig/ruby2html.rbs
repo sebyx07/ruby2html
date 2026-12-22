@@ -14,8 +14,10 @@ module Ruby2html
   # `PureRuby` where the extension does not run. Both write the same bytes.
   IMPLEMENTATION: Module
 
-  # What a tag or `plain` writes: nothing for `nil`, a String or any other
-  # object as its escaped `to_s`, an `html_safe` one (Rails' SafeBuffer) as is.
+  # What a tag or `plain` writes: nothing for `nil`, any other object as its
+  # escaped `to_s`. The `to_s` is markup, written as is, in two cases: the object
+  # answers `html_safe?` with true (Rails' SafeBuffer), or its `to_s` returns
+  # such a string (Action Text). A plain String is always escaped.
   type content = _ToS
 
   # The value of an attribute:
@@ -56,9 +58,10 @@ module Ruby2html
 
   # What a template can call without a receiver, on a Render and on a Component.
   #
-  # Every tag takes its content as an argument or in a block, attributes as
-  # keywords, writes itself and returns nil. A String, Symbol or number that a
-  # block returns is its content when the block wrote nothing: `td { user.name }`.
+  # Every tag takes its content as an argument or in a block (with both, the
+  # block wins), attributes as keywords, writes itself and returns nil. A String,
+  # Symbol or number that a block returns is its content when the block wrote
+  # nothing: `td { user.name }`.
   #
   # The module exists only in the signatures; at run time the methods come from
   # Ruby2html::IMPLEMENTATION. To check `.html.rb` templates with Steep, include
@@ -67,9 +70,14 @@ module Ruby2html
   #
   #     class ActionView::Base
   #       include Ruby2html::DSL
+  #
+  #       # The tag hides the helper of the same name; declare it for
+  #       # self.label(:post, :title). Likewise select and textarea.
+  #       def label: (untyped object, untyped method, *untyped) ?{ (?) -> untyped } -> String
+  #                | ...
   #     end
   module DSL
-    # Text between tags: escaped, or as is when it is `html_safe`.
+    # Text between tags: escaped, or as is when it is safe HTML (see `content`).
     #
     #     p { plain 'Hello '; b user.name }
     def plain: (content text) -> nil
@@ -87,8 +95,7 @@ module Ruby2html
     # name is validated (ArgumentError); the rest works as in a tag method.
     #
     #     custom_element 'sl-button', 'Save', variant: 'primary'
-    def custom_element: (_ToS name, ?content content, **attribute_value attributes) -> nil
-                      | (_ToS name, **attribute_value attributes) { () -> void } -> nil
+    def custom_element: (_ToS name, ?content content, **attribute_value attributes) ?{ () -> void } -> nil
   end
 
   # What the `svg` tag gives its block: one method per SVG element, in

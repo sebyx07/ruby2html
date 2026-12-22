@@ -48,8 +48,9 @@ module Ruby2html
       end
 
       def self.qualify(node, namespace)
-        name = constant_name(node.constant_path) || node.constant_path.location.slice
-        namespace ? "#{namespace}::#{name}" : name
+        written = node.constant_path.location.slice
+        name = constant_name(node.constant_path) || written
+        namespace && !written.start_with?('::') ? "#{namespace}::#{name}" : name
       end
 
       def component?(type)

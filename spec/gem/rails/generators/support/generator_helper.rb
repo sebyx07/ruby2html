@@ -26,12 +26,13 @@ module GeneratorHelper
 
   # Returns what the generator printed.
   def generate(namespace, *args, behavior: :invoke, into: destination)
-    stdout, stderr = $stdout, $stderr
+    stdin, stdout, stderr = $stdin, $stdout, $stderr
+    $stdin = StringIO.new # an "Overwrite?" must not wait for an answer
     $stdout = $stderr = StringIO.new
     Rails::Generators.invoke(namespace, args, behavior:, destination_root: into)
     $stdout.string
   ensure
-    $stdout, $stderr = stdout, stderr
+    $stdin, $stdout, $stderr = stdin, stdout, stderr
   end
 
   def path(relative) = File.join(destination, relative)

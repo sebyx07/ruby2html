@@ -13,14 +13,17 @@ module Ruby2html
     #
     # Raises for elements that something else may follow in any render.
     class EndTags
-      # The end tags that also end what is still open inside. Any other, like
-      # </a> or that of a custom element, leaves a <p> or <li> open.
+      # The end tags that also end what is still open inside. Any other leaves a
+      # <p> or <li> open: </a> and the like move it out of their element, that
+      # of a custom element is ignored, and the element goes on as well.
       END_ALL = %w[
         address article aside blockquote body button caption center colgroup datalist dd details dialog dir div dl dt fieldset
         figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup html li listing main menu nav object ol optgroup option
         p pre ruby search section select summary table tbody td template tfoot th thead tr ul
       ].to_set.freeze
+      FORMATTING = %w[a b big code em font i nobr s small strike strong tt u].to_set.freeze
       ENDED = [:end_tag].freeze
+      NOT_ENDED = [:other_end_tag].freeze
       BLANK = /\A[ \t\n\f\r]*\z/
 
       def initialize(source, code)
@@ -34,7 +37,7 @@ module Ruby2html
 
       private
         # +after+: all that may follow the nodes, as the names of elements,
-        # :text or :end_tag.
+        # :text, :end_tag or :other_end_tag.
         def walk(nodes, after)
           nodes.reverse_each do |node|
             case node
@@ -51,8 +54,22 @@ module Ruby2html
           if element.end_implied && !(after - Parser::ENDED_BY.fetch(name) - ENDED).empty?
             raise @source.error("add the missing </#{name}>: what follows may still be inside the <#{name}>", element.offset)
           end
-          ends_all = element.end_implied || (element.html? && END_ALL.include?(name))
-          walk(element.children, ends_all ? ENDED : after)
+          if element.end_implied || (element.html? && END_ALL.include?(name) && !ended_before?(element)) then after = ENDED
+          elsif after != ENDED || (element.html? && FORMATTING.include?(name)) then after = NOT_ENDED
+          end
+          walk(element.children, after)
+        end
+
+        # Whether a child may have ended the element, so that its end tag is for
+        # another.
+        def ended_before?(element, nodes = element.children)
+          enders = Parser::ENDED_BY[element.name]
+          !enders.nil? && nodes.any? do |node|
+            case node
+            when Element then enders.include?(node.name)
+            when Control then node.branches.any? { |_, inside| ended_before?(element, inside) }
+            end
+          end
         end
 
         def walk_control(control, after)

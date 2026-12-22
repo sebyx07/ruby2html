@@ -20,11 +20,23 @@ module Ruby2html
       end
 
       def copy_view_files
-        %w[index show new edit _form].each { |view| template "#{view}.html.rb", view_path("#{view}.html.rb") }
+        %w[index show new edit].each { |view| template "#{view}.html.rb", view_path("#{view}.html.rb") }
+        template '_form.html.rb', view_path("_#{form_partial}.html.rb")
         template 'partial.html.rb', view_path("_#{singular_name}.html.rb")
       end
 
       private
+        # `render @form` takes _form for the partial of a model called Form, which Rails' ERB
+        # scaffold writes over the form.
+        def form_partial
+          singular_name == 'form' ? 'form_fields' : 'form'
+        end
+
+        # The block parameter of form_with, next to the model's local in the same partial.
+        def form_builder
+          singular_table_name == 'form' ? 'f' : 'form'
+        end
+
         # What Rails' own form ends with: 8.2 writes a <button>.
         def submit_method
           Rails.gem_version >= Gem::Version.new('8.2.0.alpha') ? 'button' : 'submit'

@@ -25,8 +25,17 @@ module Ruby2html
                                         "to #{::ENGINE_PATH.delete_suffix('.rb')}.rb; ruby2html:component works as it is."
       end
 
+      # Install leaves an initializer that is there alone, and so does `rails destroy`: it removes
+      # the file only as it was generated.
       def create_initializer
-        template 'initializer.rb', 'config/initializers/ruby2html.rb', skip: true
+        path = 'config/initializers/ruby2html.rb'
+        content = ERB.new(File.read(find_in_source_paths('initializer.rb')), trim_mode: '-').result(binding)
+        existing = File.join(destination_root, path)
+        if behavior == :revoke && File.exist?(existing) && File.read(existing) != content
+          say_status :skip, "#{path} (written or changed by the app)", :yellow
+        else
+          create_file path, content, skip: true
+        end
       end
 
       # Kept on `rails destroy`: the app's components inherit from it. An existing one (often a

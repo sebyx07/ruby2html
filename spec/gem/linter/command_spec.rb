@@ -115,6 +115,54 @@ LinterSpecHelper.describe Ruby2html::Linter::Command do
       expect(run).to eq(0), stdout.string
     end
 
+    # What an editor and a pre-commit hook ask for.
+    describe 'for a single file' do
+      before do
+        write('app/components/a_card.rb' => "class ACard < UI::Panel\n  def view_template = div { button 'a', 'b'; b 'x'; t('.a') }\nend",
+              'app/components/ui/panel.rb' => "module UI\n  class Panel < ApplicationComponent\n    include Buttons\n    def call = t('.p')\n  end\nend",
+              'app/components/buttons.rb' => "module Buttons\n  def button(text, url) = a(text, href: url)\nend",
+              'app/components/application_component.rb' => "class ApplicationComponent < Ruby2html::Component\nend",
+              'app/helpers/frames.rb' => 'Ruby2html.register_output_helper :turbo_frame_tag',
+              'app/views/a.html.rb' => "turbo_frame_tag('a') { p 1 }\nt('.x')")
+      end
+
+      it 'finds what a run over the app finds in it, and nothing in the others' do
+        run
+        expect(reported).to eq(['app/components/a_card.rb:2:53', 'app/components/ui/panel.rb:4:16', 'app/views/a.html.rb:2:1'])
+        run('app/components/a_card.rb')
+        expect(reported).to eq(['app/components/a_card.rb:2:53'])
+        expect(stdout.string).to end_with("1 file checked: 1 error\n")
+        run('app/views/a.html.rb')
+        expect(reported).to eq(['app/views/a.html.rb:2:1'])
+      end
+
+      it 'knows the app of a file from any working directory' do
+        path = File.expand_path('app/components/a_card.rb')
+        Dir.mktmpdir { |elsewhere| Dir.chdir(elsewhere) { run(path) } }
+        expect(reported).to eq(["#{path}:2:53"])
+      end
+
+      it 'reads the config of the app the file is in, as in a repository with several' do
+        write('shop/app/views/a.html.rb' => "icon_tag('a') { p 1 }\nbutton_tag 'x'\ncsrf_meta_tags",
+              'shop/config/initializers/a.rb' => 'Ruby2html.register_output_helper :button_tag',
+              'config/initializers/b.rb' => 'Ruby2html.register_output_helper :csrf_meta_tags')
+        run('shop/app/views/a.html.rb')
+        expect(reported).to be_empty
+      end
+
+      it 'looks around in a project without an app directory' do
+        FileUtils.mv('app', 'lib')
+        write('Gemfile' => '')
+        run('lib/components/a_card.rb')
+        expect(reported).to eq(['lib/components/a_card.rb:2:53'])
+      end
+
+      it 'does not search a directory that is no project' do
+        FileUtils.mv('app', 'lib')
+        expect(run('lib/components/a_card.rb')).to eq(0)
+      end
+    end
+
     it 'reads the registered output helpers of the app' do
       write('app/views/a.html.rb' => "turbo_frame_tag('a') { p 1 }\nbutton_tag 'x'",
             'config/initializers/ruby2html.rb' => "Ruby2html.register_output_helper :turbo_frame_tag, 'other'")
@@ -215,6 +263,17 @@ LinterSpecHelper.describe Ruby2html::Linter::Command do
     allow(File).to receive(:binread).and_raise(Errno::EACCES, 'app/a.html.rb')
     expect(run).to eq(2)
     expect(stderr.string).to eq("ruby2html lint: Permission denied - app/a.html.rb\n")
+  end
+
+  it 'exits 2 when a directory below the given one cannot be read' do
+    write('app/a.html.rb' => "p 'x'", 'app/views/b.html.rb' => "t('.x')")
+    File.chmod(0, 'app/views')
+    skip 'this user can read everything' if File.readable?('app/views')
+    expect(run).to eq(2)
+    expect(stderr.string).to match(%r{\Aruby2html lint: Permission denied - .*app/views\n\z})
+    expect(stdout.string).to be_empty
+  ensure
+    File.chmod(0o755, 'app/views')
   end
 
   describe 'formats' do

@@ -16,6 +16,8 @@ module Ruby2html
       ESCAPABLE_RAW_TEXT = %w[title textarea].freeze
       # The SVG elements whose content is HTML
       HTML_INTEGRATION = %w[foreignobject desc title].freeze
+      # The MathML elements for text, which may hold HTML
+      MATH_TEXT = %w[mi mo mn ms mtext].freeze
 
       TABLE_SECTIONS = %w[thead tbody tfoot].freeze
       TABLE_PARTS = (%w[caption colgroup col tr td th] + TABLE_SECTIONS).freeze
@@ -149,10 +151,22 @@ module Ruby2html
 
         def element_namespace(name)
           parent = @open.reverse_each.find { |node| node.is_a?(Element) }
-          inherited = parent.html? || (parent.namespace == :svg && HTML_INTEGRATION.include?(parent.name.downcase)) ? :html : parent.namespace
-          return inherited unless inherited == :html
+          name = name.downcase
+          return { 'svg' => :svg, 'math' => :math }.fetch(name, :html) if parent.html? || holds_html?(parent, name)
 
-          { 'svg' => :svg, 'math' => :math }.fetch(name.downcase, :html)
+          parent.namespace
+        end
+
+        def holds_html?(parent, name)
+          parent_name = parent.name.downcase
+          return HTML_INTEGRATION.include?(parent_name) if parent.namespace == :svg
+          return !%w[mglyph malignmark].include?(name) if MATH_TEXT.include?(parent_name)
+
+          parent_name == 'annotation-xml' && parent.attributes.grep(Attribute).any? do |attribute|
+            [attribute.name, attribute.value.to_a].all? { |nodes| nodes.all?(Text) } &&
+              attribute.name.map(&:value).join.casecmp?('encoding') &&
+              attribute.value.to_a.map(&:value).join.match?(%r{\A(?:text/html|application/xhtml\+xml)\z}i)
+          end
         end
 
         def namespace
@@ -175,15 +189,24 @@ module Ruby2html
         end
 
         def close(name, offset)
-          reachable = @open.drop((@open.rindex { |node| node.is_a?(Control) } || 0) + 1)
-          matching = reachable.select { |element| element.name.casecmp?(name) }
-          element = matching.reject(&:self_closing).last || matching.last
-          no_start_tag(name, offset) unless element
+          index = opened_at(name) || no_start_tag(name, offset)
+          close_elements(@open.drop(index + 1), "</#{name}>", offset)
+          @open.pop.self_closing = false
+        end
 
-          index = reachable.index { |candidate| candidate.equal?(element) }
-          close_elements(reachable.drop(index + 1), "</#{name}>", offset)
-          element.self_closing = false
-          @open.pop
+        # The index of the innermost open element of the name in this branch, a
+        # `<name />` only when there is no other.
+        def opened_at(name)
+          self_closed = nil
+          (@open.size - 1).downto(1) do |index|
+            element = @open[index]
+            break if element.is_a?(Control)
+            next unless element.name.casecmp?(name)
+            return index unless element.self_closing
+
+            self_closed ||= index
+          end
+          self_closed
         end
 
         def no_start_tag(name, offset)
@@ -196,6 +219,7 @@ module Ruby2html
 
         # Ends elements without an end tag, innermost last, because of +ending+.
         def close_elements(elements, ending, offset)
+          followers = []
           elements.reverse_each do |element|
             unless element.self_closing || (element.html? && ENDED_BY.key?(element.name))
               fail_at("<#{element.name}> is still open at #{ending} on line #{@source.line(offset)}", element.offset)
@@ -203,8 +227,9 @@ module Ruby2html
             @open.pop
             warn_self_closed(element) if element.html? && element.self_closing
             element.end_implied = !element.self_closing
-            release_followers(element)
+            followers = release_followers(element, followers)
           end
+          children_of(@open.last).concat(followers)
         end
 
         def warn_self_closed(element)
@@ -216,14 +241,25 @@ module Ruby2html
         # An element without an end tag ended where the first child that can't
         # be in it starts: `<li>A<li>B` are siblings. `<br/>`-style tags of
         # other elements (`<i class="icon" />`) ended at once.
-        def release_followers(element)
-          enders = ENDED_BY.fetch(element.name, [])
-          split = element.self_closing ? 0 : element.children.index { |child| child.is_a?(Element) && enders.include?(child.name) }
-          hidden = element.children.take(split || element.children.size).find { |child| child.is_a?(Control) && ends?(child, enders) }
-          fail_at("add the missing </#{element.name}>: a <% %> block inside it starts the next one", element.offset) if hidden
-          return unless split
+        #
+        # +followers+: what came out of the last child, so is in the element as
+        # well. Returns what comes out of the element. It is not put in the
+        # parent's children in between: with 10,000 <li> that would copy the
+        # growing list 10,000 times.
+        def release_followers(element, followers)
+          children = element.children
+          return children.slice!(0..).concat(followers) if element.self_closing
 
-          children_of(@open.last).concat(element.children.slice!(split..))
+          enders = ENDED_BY.fetch(element.name)
+          split = children.index { |child| child.is_a?(Element) && enders.include?(child.name) }
+          unless split
+            children.concat(followers)
+            followers = []
+            split = children.index { |child| child.is_a?(Element) && enders.include?(child.name) }
+          end
+          hidden = children.first(split || children.size).find { |child| child.is_a?(Control) && ends?(child, enders) }
+          fail_at("add the missing </#{element.name}>: a <% %> block inside it starts the next one", element.offset) if hidden
+          split ? children.slice!(split..).concat(followers) : []
         end
 
         def ends?(control, enders)
@@ -242,7 +278,7 @@ module Ruby2html
 
         def add_text(text)
           last = children_of(@open.last).last
-          last.is_a?(Text) ? last.value += text : add(Text.new(text))
+          last.is_a?(Text) ? last.value << text : add(Text.new(+text))
         end
 
         def comment
@@ -316,14 +352,14 @@ module Ruby2html
           text, keyword, condition = @code.literal(tag)
           if text then attributes = attributes_in(text, tag)
           else
-            code, keyword, condition = @code.tag_attributes(tag)
+            code, keyword, condition, names = @code.tag_attributes(tag)
             unless code
               fail_at('<%= %> prints attributes the converter can\'t see: write them as name="<%= value %>" or with ' \
                       'tag.attributes', tag.from)
             end
-            attributes = [Spread.new(code)]
+            attributes = [Spread.new(code, names, tag)]
           end
-          keyword ? [Choice.new([[keyword, condition, attributes]], tag.from)] : attributes
+          keyword ? [Choice.new([[keyword, condition, attributes]], tag.from, [tag])] : attributes
         end
 
         def attributes_in(text, tag)
@@ -407,6 +443,7 @@ module Ruby2html
         end
 
         def choice(opener, where, &)
+          first_tag = @next_tag - 1
           cases = control(opener, where, &).branches.map do |tag, items|
             keyword, condition = @code.condition(tag)
             unless keyword || tag.code.strip == 'else'
@@ -414,7 +451,7 @@ module Ruby2html
             end
             [keyword, condition, items]
           end
-          Choice.new(cases, opener.from)
+          Choice.new(cases, opener.from, @tags[first_tag...@next_tag])
         end
 
         # --- scanning ---

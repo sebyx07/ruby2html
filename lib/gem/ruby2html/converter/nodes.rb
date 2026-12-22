@@ -18,8 +18,9 @@ module Ruby2html
       end
     end
     # Control flow in an attribute or a list of them, where the result is a
-    # value: cases of [keyword or nil for else, condition, items].
-    Choice = Struct.new(:cases, :offset)
+    # value: cases of [keyword or nil for else, condition, items]. +tags+: all
+    # ERB tags of it.
+    Choice = Struct.new(:cases, :offset, :tags)
     # Markup only known as text: doctypes of the past, <?xml ?>.
     Markup = Struct.new(:html)
     Doctype = Class.new
@@ -28,7 +29,8 @@ module Ruby2html
     Attribute = Struct.new(:name, :value, :offset)
 
     # Attributes given as the keyword arguments of a tag.attributes call.
-    Spread = Struct.new(:code)
+    # +names+: nil when the code doesn't show them.
+    Spread = Struct.new(:code, :names, :tag)
 
     # A variable that has to exist before the block of the next element.
     Declaration = Struct.new(:name)

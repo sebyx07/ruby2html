@@ -17,7 +17,7 @@ module Ruby2html
       def initialize(source, code)
         @source = source
         @code = code
-        @builder = BUILDERS.find { |name| !code.local?(name) } || BUILDERS.last
+        @builder = BUILDERS.chain((2..).lazy.map { |n| "#{BUILDERS.last}#{n}" }).find { |name| !code.local?(name) }
       end
 
       def emit(nodes)
@@ -89,6 +89,7 @@ module Ruby2html
         # --- elements ---
 
         def element(element, depth)
+          check_notes(element)
           notes = element.notes + notes_in(element.attributes)
           name, arguments, builder = method_for(element)
           attributes = Attributes.new(@source, @code, html: element.html?).arguments(element.attributes)
@@ -98,6 +99,20 @@ module Ruby2html
           body << 'nil' if !body.empty? && prints_value?(element.children)
           suffix = " do#{" |#{@builder}|" if builder}" unless body.empty?
           [*notes.map { |tag| code(tag) }, call(name, arguments + attributes, depth, suffix), *([body, 'end'] if suffix)]
+        end
+
+        # The statements among the attributes go before the tag.
+        def check_notes(element)
+          return if element.notes.none?(&:ruby?)
+
+          before = 0
+          element.tags.each do |tag|
+            effect = @code.effect([tag])
+            if element.notes.none? { |note| note.equal?(tag) } then before = [before, effect].max
+            elsif @code.ordered?(before, effect)
+              raise @source.error("<%#{tag.code.rstrip} %> would run before the attributes in front of it: move it above the tag", tag.from)
+            end
+          end
         end
 
         # [method, first arguments, whether its block takes the SVG builder]
@@ -114,7 +129,8 @@ module Ruby2html
           ['custom_element', [Literal::Text.new([name])]]
         end
 
-        # An element's only child as its content argument, if it can be one.
+        # An element's only child as its content argument, if it can be one. Ruby
+        # evaluates that before the attributes, ERB after them.
         def content(element)
           return if element.raw_text? || Render::VOID_ELEMENTS.include?(element.name)
 
@@ -124,6 +140,8 @@ module Ruby2html
           case node = visible.first
           when Text then text(node)
           when Code
+            return if @code.ordered?(@code.effect(element.tags), @code.effect([node.tag]))
+
             code = @code.content(node.tag) if node.tag.ruby? && node.tag.output?
             Literal::Value.new(code) if code && !code.include?("\n")
           end

@@ -1,4 +1,4 @@
-form_with(model: <%= model_resource_name %>) do |form|
+form_with(model: <%= model_resource_name %>) do |<%= form_builder %>|
   if <%= singular_table_name %>.errors.any?
     div style: "color: red" do
       h2 "#{pluralize(<%= singular_table_name %>.errors.count, "error")} prohibited this <%= singular_table_name %> from being saved:"
@@ -12,22 +12,22 @@ form_with(model: <%= model_resource_name %>) do |form|
 <% attributes.each do |attribute| -%>
   div do
 <% if attribute.password_digest? -%>
-    form.label :password, style: "display: block"
-    form.password_field :password
+    <%= form_builder %>.label :password, style: "display: block"
+    <%= form_builder %>.password_field :password
   end
 
   div do
-    form.label :password_confirmation, style: "display: block"
-    form.password_field :password_confirmation
+    <%= form_builder %>.label :password_confirmation, style: "display: block"
+    <%= form_builder %>.password_field :password_confirmation
 <% elsif attribute.attachments? -%>
-    form.label :<%= attribute.column_name %>, style: "display: block"
-    form.<%= attribute.field_type %> :<%= attribute.column_name %>, multiple: true
+    <%= form_builder %>.label :<%= attribute.column_name %>, style: "display: block"
+    <%= form_builder %>.<%= attribute.field_type %> :<%= attribute.column_name %>, multiple: true
 <% else -%>
-    form.label :<%= attribute.column_name %>, style: "display: block"
-    form.<%= attribute.field_type %> :<%= attribute.column_name %>
+    <%= form_builder %>.label :<%= attribute.column_name %>, style: "display: block"
+    <%= form_builder %>.<%= attribute.field_type %> :<%= attribute.column_name %>
 <% end -%>
   end
 
 <% end -%>
-  div { form.<%= submit_method %> }
+  div { <%= form_builder %>.<%= submit_method %> }
 end

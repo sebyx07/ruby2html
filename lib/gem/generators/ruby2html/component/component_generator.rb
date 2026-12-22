@@ -33,6 +33,8 @@ module Ruby2html
 
         # An app that also uses ViewComponent usually has an ApplicationComponent of that kind.
         def application_component?
+          return false if class_name == 'Application' # the one being written, with --force
+
           path = File.join(destination_root, 'app/components/application_component.rb')
           File.exist?(path) && File.read(path).match?(/class ApplicationComponent < (::)?Ruby2html::Component\b/)
         end

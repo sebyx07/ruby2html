@@ -4,6 +4,8 @@ require 'set'
 require_relative 'linter/report'
 require_relative 'linter/names'
 require_relative 'linter/type_index'
+require_relative 'linter/branches'
+require_relative 'linter/reaching_values'
 require_relative 'linter/values'
 require_relative 'linter/call'
 require_relative 'linter/scope'
@@ -88,7 +90,21 @@ module Ruby2html
       # Prism parses a file, but a template is the body of a method (a layout has
       # a top-level `yield`) or of a block (`next`, see TemplateHandler).
       def syntax_errors(parsed, template)
-        template ? parsed.errors.reject { |error| error.message.match?(/\AInvalid (?:yield|next)\b/) } : parsed.errors
+        return parsed.errors unless template
+
+        parsed.errors.reject { |error| error.message.match?(/\AInvalid (?:yield|next)\b/) && !in_definition?(parsed.value, error.location) }
+      end
+
+      # Is it in a method or class that the template defines, a body of its own?
+      def in_definition?(node, location)
+        around = node.compact_child_nodes.find do |child|
+          child.location.start_offset <= location.start_offset && child.location.end_offset >= location.end_offset
+        end
+        case around
+        when nil then false
+        when Prism::DefNode, Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode then true
+        else in_definition?(around, location)
+        end
       end
 
       def regions(program, template:, partial:)

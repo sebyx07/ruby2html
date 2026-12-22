@@ -106,7 +106,20 @@ module Ruby2html
         @expressions.spaced?(tag)
       end
 
-      # The arguments of `tag.attributes(...)`, in the form of #literal.
+      # What running the tags does: 0 when they have no code, 2 when it changes
+      # something (`n += 1`, `items.shift`), else 1: it only reads. That goes by
+      # the names of the methods, so `next_id` counts as reading.
+      def effect(tags)
+        tags.filter_map { |tag| @expressions.effect(tag) if tag.ruby? }.max || 0
+      end
+
+      # Whether code of these two effects gives something else in another order.
+      def ordered?(effect, other)
+        effect + other > 2
+      end
+
+      # The arguments of `tag.attributes(...)`, in the form of #literal, and
+      # their names or nil.
       def tag_attributes(tag)
         @expressions.tag_attributes(tag)
       end

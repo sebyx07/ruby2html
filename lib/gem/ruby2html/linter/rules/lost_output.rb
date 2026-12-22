@@ -41,7 +41,7 @@ module Ruby2html
             return false if call.scope.declared.include?(name) || call.scope.output_helpers.include?(name)
 
             case name
-            when :content_for then call.content.size == 1 && call.node.block.nil? # reads the content
+            when :content_for then call.content.size == 1 && !call.block? # reads the content
             when :capture then true
             when :content then call.scope.kind != :component && call.bare? # ViewComponent's returns it
             else Names::RETURNING.include?(name)

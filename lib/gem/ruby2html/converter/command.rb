@@ -32,8 +32,14 @@ module Ruby2html
         return usage_error("no such file or directory: #{missing.join(', ')}") if missing.any?
 
         output = output_for(paths)
-        files = paths.flat_map { |path| File.directory?(path) ? templates(path) : [path] }.uniq
-        files.each { |path| convert(path, output, header: files.size > 1) }
+        files = paths.flat_map { |path| File.directory?(path) ? templates(path) : [path] }.uniq { |path| full_name(path) }
+        rivals = output == :stdout ? {} : rivals(files)
+        files.each do |path|
+          rival = rivals[path]
+          next failure(path, "#{rival} is converted to #{target(rival)} as well: rename one of them") if rival
+
+          convert(path, output, header: files.size > 1)
+        end
         summary(output, files) unless output == :stdout && files.size == 1
         @failed.zero? ? 0 : 1
       rescue OptionParser::ParseError => e
@@ -71,33 +77,48 @@ module Ruby2html
           end
         end
 
+        # The same for `a.html` and `./a.html`, but not for a link to it.
+        def full_name(path)
+          path == '-' ? path : File.join(File.realpath(File.dirname(path)), File.basename(path))
+        end
+
+        # For each file another one with the same target. Without regard to case,
+        # as in the file systems of macOS and Windows.
+        def rivals(files)
+          same = files.select { |path| target(path) }.group_by { |path| target(full_name(path)).b.downcase }.values
+          same.reject(&:one?).flat_map { |paths| paths.zip(paths.rotate) }.to_h
+        end
+
         def convert(path, output, header:)
           target = target(path)
           return failure(path, 'not an HTML template (.html.erb or .html)') unless target || path == '-'
-          return failure(path, "#{target} exists: --force overwrites it") if output == :write && !@options.force && File.exist?(target)
 
-          converter = converter(path)
+          file = TargetFile.new(target) if output == :write
+          obstacle = file&.obstacle(force: @options.force)
+          return failure(path, obstacle) if obstacle
+
+          source = path == '-' ? @stdin.read : File.binread(path)
+          converter = converter(path, source)
           code = converter.convert
-          write(path, target, code) if output == :write
-        rescue Errno::EPIPE
-          raise
+          file&.write(code, force: @options.force)
         rescue SystemCallError => e
           failure(path, e.message.sub(CLI::C_FUNCTION, ''))
         rescue Error => e
           failure("#{path == '-' ? 'stdin' : path}:#{e.line}", e.reason)
         else
           @converted += 1
-          @stdout.puts("#{path} -> #{target}") if output == :write
+          say(@stdout, "#{path} -> #{target}") if output == :write
           @stdout.puts("# #{(target || 'stdin').gsub(/[\r\n]/, '?')}") if output == :stdout && header
           @stdout.print(code) if output == :stdout
-          converter.warnings.each { |warning| @stderr.puts("#{path}: #{warning}") }
+          converter.warnings.each { |warning| say(@stderr, "#{path}: #{warning}") }
+          delete(path, source) if @options.delete
         end
 
         # A template that isn't a partial gets no locals (from stdin: unknown).
-        def converter(path)
-          return Converter.new(@stdin.read) if path == '-'
+        def converter(path, source)
+          return Converter.new(source) if path == '-'
 
-          Converter.new(File.binread(path), erb: !path.match?(/\.html?\z/), partial: File.basename(path).start_with?('_'))
+          Converter.new(source, erb: !path.match?(/\.html?\z/), partial: File.basename(path).start_with?('_'))
         end
 
         # The file for the converted code, nil for a file of another kind.
@@ -110,22 +131,34 @@ module Ruby2html
           directory == '.' && !path.start_with?('.') ? "#{name}.rb" : File.join(directory, "#{name}.rb")
         end
 
-        def write(path, target, code)
-          File.open(target, File::WRONLY | File::CREAT | (@options.force ? File::TRUNC : File::EXCL)) { |file| file.write(code) }
-          File.delete(path) if @options.delete
+        # +source+: what was converted. An editor may have saved the file since.
+        def delete(path, source)
+          return failure(path, 'changed while it was converted: not deleted') unless File.binread(path) == source
+
+          File.delete(path)
+        rescue SystemCallError => e
+          failure(path, "converted, but not deleted: #{e.message.sub(CLI::C_FUNCTION, '')}")
         end
 
         def failure(place, message)
           @failed += 1
-          @stderr.puts("#{place}: #{message}")
+          say(@stderr, "#{place}: #{message}")
+        end
+
+        # Progress. The files are what counts: a reader that has gone
+        # (`--write | head`) stops nothing.
+        def say(stream, message)
+          stream.puts(message)
+        rescue SystemCallError
+          nil
         end
 
         def summary(output, files)
           done = output == :check ? 'can be converted' : 'converted'
-          @stderr.puts("#{@converted} #{done}, #{@failed} failed")
+          say(@stderr, "#{@converted} #{done}, #{@failed} failed")
           return if output != :write || @options.delete || @converted.zero? || files.none? { |path| path.end_with?('.erb') }
 
-          @stderr.puts('Rails renders the .erb file while both exist: delete it (or convert with --delete) to use the new one.')
+          say(@stderr, 'Rails renders the .erb file while both exist: delete it (or convert with --delete) to use the new one.')
         end
 
         def parser

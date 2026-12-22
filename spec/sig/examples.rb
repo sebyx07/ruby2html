@@ -101,6 +101,14 @@ example 'page', page.render,
         '<sl-card>A CONTEXT</sl-card><svg viewBox="0 0 1 1"><linearGradient id="g"><stop offset="0.5"></stop>' \
         '</linearGradient><svg><path d="M0 0"></path></svg></svg></body></html>'
 
+fallback = Ruby2html::Render.new do
+  div('fallback') { span 'actual' }
+  custom_element('sl-card', 'fallback', id: 1) { b 'actual' }
+  svg('fallback') { |s| s.g('fallback') { s.path d: 'M0 0' } }
+end
+example 'content and a block: the block wins', fallback.render,
+        '<div><span>actual</span></div><sl-card id="1"><b>actual</b></sl-card><svg><g><path d="M0 0"></path></g></svg>'
+
 class Greeting
   include Ruby2html::ComponentHelper
 

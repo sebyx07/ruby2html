@@ -15,15 +15,25 @@ module Ruby2html
         end
 
         # Component attributes are keyword arguments, not columns: any type goes (it only picks the
-        # test's value), and Active Record's reserved names are fine, but Ruby's are not.
+        # test's value), and Active Record's reserved names are fine.
         def parse_attributes!
-          self.attributes = attributes.map do |attribute|
-            name, type = attribute.split(':')
-            unless name.match?(/\A[a-z_]\w*\z/) && Ripper.sexp("#{name} = 1")
-              raise Rails::Generators::Error, "'#{name}' can't be a component attribute: it is not a valid Ruby variable name."
-            end
+          names = attributes.map { |attribute| attribute[/\A[^:]*/] }
+          names.each do |name|
+            problem = problem_with(name) || ('it is given twice' if names.count(name) > 1)
+            raise Rails::Generators::Error, "'#{name}' can't be a component attribute: #{problem}." if problem
+          end
 
-            Rails::Generators::GeneratedAttribute.new(name, type&.to_sym)
+          self.attributes = attributes.zip(names).map do |attribute, name|
+            Rails::Generators::GeneratedAttribute.new(name, attribute.split(':')[1]&.to_sym)
+          end
+        end
+
+        # The component gets a keyword argument and an instance variable of that name.
+        def problem_with(name)
+          if !name.match?(/\A[a-z_]\w*\z/) || Ripper.sexp("#{name} = 1").nil?
+            'it is not a valid Ruby variable name'
+          elsif name.match?(/\A(current_output\z|__r2h_)/)
+            "Ruby2html::Component uses @#{name} itself"
           end
         end
 

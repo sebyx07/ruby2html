@@ -1,32 +1,42 @@
 # frozen_string_literal: true
 
 require 'find'
+require 'pathname'
 
 module Ruby2html
   class Linter
     # The files below some paths: which of them have ruby2html code, and what
-    # only shows across files (component base classes, registered helpers).
+    # only shows across files (component base classes, registered helpers). That
+    # is looked up in the whole app around them, so that a file gets the same
+    # offenses alone, in an editor or a pre-commit hook, as in a run over the app.
     # Files are matched as bytes first and parsed only when they can matter.
     class Project
       COMPONENT = /Ruby2html::Component\b/n
       # A renderer block. (A miss would only skip a file, so match generously.)
       RENDERER_BLOCK = /\bhtml\b[ \t]*(?:\(|\{|do\b)|\bRender\b\s*\.\s*new\b/n
       REGISTRATION = /\bregister_output_helper\b/n
-      DECLARATION = /^[ \t]*(?:class|module)[ \t]+(?:\w+::)*(\w+)(?:[ \t]*<[ \t]*(?:::)?(?:\w+::)*(\w+))?/n
+      # Not tied to the start of a line, which makes it seven times slower; what
+      # it finds in a comment does no harm (see index_components).
+      DECLARATION = /\b(?:class|module)[ \t]+(?:::)?(?:\w+::)*(\w+)(?:[ \t]*<[ \t]*(?:::)?(?:\w+::)*(\w+))?/n
 
       attr_reader :types, :output_helpers
 
-      # +config+: a directory to look for register_output_helper calls in.
-      def initialize(paths, config: 'config')
+      def initialize(paths)
         # Other files than Ruby's are left out, so a list of changed files will do.
         @files = paths.flat_map { |path| File.directory?(path) ? ruby_files(path) : [path] }.uniq.select { |path| path.end_with?('.rb') }
+        around = directories_around(paths)
         @types = TypeIndex.new
         @output_helpers = []
         @relevant = Set.new
         @declaring = Hash.new { |files, name| files[name] = Set.new }
         @subclassing = Hash.new { |files, name| files[name] = Set.new }
-        @files.each { |path| scan(path) }
-        ruby_files(config).each { |path| read_registrations(path) } if File.directory?(config)
+        others = (around - paths).flat_map { |directory| ruby_files(directory) }.reject { |path| Linter.template?(path) }
+        (@files | others).each { |path| scan(path) }
+        # The usual place of register_output_helper is an initializer.
+        configs = around.map { |directory| File.join(File.dirname(directory), 'config') }
+        ['config', *configs].uniq { |directory| File.expand_path(directory) }.each do |directory|
+          ruby_files(directory).each { |path| read_registrations(path) } if File.directory?(directory)
+        end
         index_components if @components
       end
 
@@ -44,11 +54,27 @@ module Ruby2html
       end
 
       private
+        # The app directory of every path (an engine or a package has its own) and
+        # the one here; in a project without any, all of it.
+        def directories_around(paths)
+          directories = paths.filter_map do |path|
+            Pathname(path).ascend.find { |parent| app_directory?(parent) }&.to_s
+          end
+          directories << 'app' if File.directory?('app')
+          directories << '.' if directories.empty? && File.file?('Gemfile')
+          directories.uniq { |directory| File.expand_path(directory) }
+        end
+
+        # `/home/app` is not one.
+        def app_directory?(path)
+          path.basename.to_s == 'app' && %w[views components].any? { |name| path.join(name).directory? }
+        end
+
         def ruby_files(directory)
           files = []
           # Find doesn't follow symbolic links, so it starts below +directory+, which may be one.
           entries = Dir.children(directory, encoding: Encoding::UTF_8).sort.map { |name| File.join(directory, name) }
-          Find.find(*entries) do |path|
+          Find.find(*entries, ignore_error: false) do |path|
             name = File.basename(path)
             if name.start_with?('.') || SKIPPED_DIRECTORIES.include?(name)
               Find.prune

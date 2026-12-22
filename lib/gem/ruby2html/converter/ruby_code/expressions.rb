@@ -21,6 +21,12 @@ module Ruby2html
         # Loops that return a collection.
         LOOPS = %i[each each_with_index each_pair each_slice each_cons each_with_object map].freeze
 
+        # Methods that change something, besides `x!` and `x.y = z`.
+        CHANGES = %i[
+          << []= append clear concat cycle delete delete_at delete_if gets increment insert next pop prepend push read replace
+          reset_cycle shift unshift update
+        ].to_set.freeze
+
         # What takes no parentheses as an argument (see #simple? for the rest).
         SIMPLE = %i[
           string_node interpolated_string_node symbol_node integer_node float_node nil_node true_node false_node self_node
@@ -91,7 +97,7 @@ module Ruby2html
           node, edits = value_of(tag, raw || escaped || node)
           if escapes?(node)
             to = @structure.to(node.arguments)
-            edits = Edits.new(@source, [[to, to, ', escape: false']]) + edits
+            edits += Edits.new(@source).close(to, ', escape: false', to)
           end
           if @structure.heredoc_end(tag, tag.code_from, tag.code_to)
             raise @source.error('a heredoc in an attribute value: assign it to a variable first', tag.from)
@@ -164,6 +170,13 @@ module Ruby2html
           !node.nil? && leading_texts(node).any? { |text| text.match?(/\A\s/) }
         end
 
+        def effect(tag)
+          statements = @structure.statements(tag)
+          return 0 if statements.empty?
+
+          statements.any? { |node| changes?(node) } ? 2 : 1
+        end
+
         def tag_attributes(tag)
           node = printed_node(tag)
           guard = node if Structure.guard?(node)
@@ -173,10 +186,24 @@ module Ruby2html
 
           warn(tag.from, 'tag.attributes writes Arrays and Hashes in data and aria as JSON, ruby2html as words and as attributes')
           edits = rewrite_edits(tag)
-          [text(tag, node.arguments, edits), *([keyword(guard), condition_code(tag, guard.predicate, edits)] if guard)]
+          condition = guard ? [keyword(guard), condition_code(tag, guard.predicate, edits)] : [nil, nil]
+          [text(tag, node.arguments, edits), *condition, keyword_names(node.arguments.arguments.first)]
         end
 
         private
+          def changes?(node)
+            return true if node.type.end_with?('_write_node')
+            return true if node.is_a?(Prism::CallNode) && (CHANGES.include?(node.name) || node.name.match?(/\w[!=]\z/))
+
+            node.compact_child_nodes.any? { |child| changes?(child) }
+          end
+
+          # nil when there are others than the ones to see.
+          def keyword_names(hash)
+            names = hash.elements.map { |pair| pair.key.unescaped if pair.is_a?(Prism::AssocNode) && pair.key.is_a?(Prism::SymbolNode) }
+            names unless names.include?(nil)
+          end
+
           # A condition that can also stand in front of `? :`.
           def condition_code(tag, node, edits)
             node = unwrap(node)
@@ -220,22 +247,24 @@ module Ruby2html
 
           def print_code(tag, node)
             node = unwrap(node)
+            return guarded_code(tag, node) if Structure.guard?(node)
+
             edits = print_edits(tag)
             if leaves(node).size > 1
               return "if #{text(tag, node.predicate, edits)}\n#{indented(print_code(tag, node.statements.body.first))}\n" \
                      "else\n#{indented(print_code(tag, else_statement(node)))}\nend"
             end
-            unless Structure.guard?(node)
-              return text(tag, node, edits) if writes?(node)
-              return 'plain yield' if text(tag, node, edits) == 'yield'
+            return text(tag, node, edits) if writes?(node)
+            return 'plain yield' if text(tag, node, edits) == 'yield'
 
-              return call('plain', argument(tag, node, edits))
-            end
+            call('plain', argument(tag, node, edits))
+          end
 
+          def guarded_code(tag, node)
             statement = print_code(tag, node.statements.body.first)
             return statement unless @structure.tag_of(node.predicate).equal?(tag) # `do %> ... <% end if x %>`
 
-            condition = text(tag, node.predicate, edits)
+            condition = text(tag, node.predicate, print_edits(tag))
             return "#{statement} #{keyword(node)} #{condition}" unless statement.include?("\n")
 
             "#{keyword(node)} #{condition}\n#{indented(statement)}\nend"
@@ -338,11 +367,9 @@ module Ruby2html
           def return_value(node, edits)
             erb_buffer(node) if node.receiver.nil? && ERB_BUFFER.include?(node.name)
             if @structure.builder_call?(node)
-              edits.insert(@structure.from(node), 'capture { ')
-              edits.insert(@structure.to(node), ' }')
+              edits.wrap(@structure.from(node), @structure.to(node), 'capture { ', ' }')
             elsif @structure.unsure_call?(node) && Linter::Names::BUILDER_MARKUP.include?(node.name)
-              edits.insert(@structure.from(node), 'capture { plain(')
-              edits.insert(@structure.to(node), ') }')
+              edits.wrap(@structure.from(node), @structure.to(node), 'capture { plain(', ') }')
             elsif node.variable_call? && TAKEN.include?(node.name)
               bare_name(node, edits)
             elsif node.receiver.nil? && (WRITERS.include?(node.name) || TAKEN.include?(node.name))
@@ -385,20 +412,28 @@ module Ruby2html
           # --- code as an argument ---
 
           # Parentheses for the outer calls of an argument, and braces for
-          # their blocks: `plain foo x do` would give the block to plain.
+          # their blocks: `plain foo x do` and `plain a || foo(x) do` would give
+          # the block to plain.
           def as_argument(node, edits = Edits.new(@source))
-            while node.is_a?(Prism::CallNode) || node.is_a?(Prism::YieldNode)
+            case node
+            when Prism::YieldNode then parenthesize(node, edits)
+            when Prism::CallNode
               parenthesize(node, edits)
-              break if node.is_a?(Prism::YieldNode)
-
-              block = node.block
-              if block.is_a?(Prism::BlockNode) && block.opening_loc.slice == 'do'
-                edits.replace(@structure.from(block.opening_loc), @structure.to(block.opening_loc), '{')
-                edits.replace(@structure.from(block.closing_loc), @structure.to(block.closing_loc), '}')
-              end
-              node = node.receiver
+              braces(node.block, edits)
+              as_argument(node.receiver, edits)
+              as_argument(node.arguments.arguments.first, edits) if node.receiver && node.arguments && node.name.match?(/\A\W+\z/)
+            when Prism::OrNode, Prism::AndNode then [node.left, node.right].each { |side| as_argument(side, edits) }
+            when Prism::IfNode
+              [node.predicate, node.statements.body.first, else_statement(node)].each { |part| as_argument(part, edits) } if Structure.ternary?(node)
             end
             edits
+          end
+
+          def braces(block, edits)
+            return unless block.is_a?(Prism::BlockNode) && block.opening_loc.slice == 'do'
+
+            edits.replace(@structure.from(block.opening_loc), @structure.to(block.opening_loc), '{')
+            edits.replace(@structure.from(block.closing_loc), @structure.to(block.closing_loc), '}')
           end
 
           def parenthesize(node, edits)
@@ -410,7 +445,7 @@ module Ruby2html
             return if arguments.empty?
 
             edits.replace(@structure.to(name), @structure.from(arguments.first), '(')
-            edits.insert(@structure.to(arguments.last), ')')
+            edits.close(@structure.to(arguments.last), ')', @structure.to(name))
           end
 
           # Whether Ruby takes the code as an argument, or before `:` or `,`.
@@ -427,7 +462,7 @@ module Ruby2html
           def argument(tag, node, edits)
             code = text(tag, node, edits)
             return code if simple?(node)
-            return "(#{code})" if @structure.opened(tag).empty?
+            return "(#{code})" if @structure.to(node) <= tag.code_to
 
             raise @source.error('a block of markup inside this expression can\'t be converted', tag.from)
           end

@@ -219,19 +219,13 @@ def documented(table, tag)
   table.fetch(tag) { abort "bin/generate-sig: no description for <#{tag}>. Add one to bin/generate-sig." }
 end
 
-# One RBS method. A tag takes content or a block, never both: the block wins.
+# One RBS method. A tag may get both content and a block: the block wins.
 def method_sig(name, tag, table, link, void: false, block: '()')
-  signature =
-    if void
-      '(**attribute_value attributes) -> nil'
-    else
-      "(?content content, **attribute_value attributes) -> nil\n" \
-        "#{' ' * (name.length + 5)}| (**attribute_value attributes) { #{block} -> void } -> nil"
-    end
+  arguments = void ? '(**attribute_value attributes)' : "(?content content, **attribute_value attributes) ?{ #{block} -> void }"
   <<~RBS
     # `<#{tag}>`: #{documented(table, tag)}.
     # #{link}
-    def #{name}: #{signature}
+    def #{name}: #{arguments} -> nil
   RBS
 end
 

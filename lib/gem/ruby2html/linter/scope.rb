@@ -109,8 +109,8 @@ module Ruby2html
         parameter_kind(node) == :element
       end
 
-      # Does running this statement write output (at least on one path)? Only
-      # what is certain by name counts: an unknown helper is taken as silent.
+      # May running this statement write output? Only what is known by name
+      # counts: an unknown helper is taken as silent.
       def writes?(node)
         case node
         when Prism::CallNode then call_writes?(node)
@@ -123,7 +123,57 @@ module Ruby2html
         end
       end
 
+      # Has it written something on every path to what comes after it? Not if the
+      # write is in a branch, or in a loop that may have nothing to do, or may be
+      # empty: `plain` of a nil, a partial, a component's content.
+      def always_writes?(node)
+        case node
+        when Prism::CallNode then call_always_writes?(node)
+        when Prism::ReturnNode, Prism::NextNode, Prism::BreakNode then true # nothing comes after it
+        when Prism::StatementsNode then node.body.any? { |statement| always_writes?(statement) }
+        when Prism::ParenthesesNode then always_writes?(node.body)
+        when Prism::ElseNode, Prism::WhenNode, Prism::InNode, Prism::EnsureNode then always_writes?(node.statements)
+        when Prism::AndNode, Prism::OrNode then always_writes?(node.left)
+        when Prism::RescueModifierNode then node.compact_child_nodes.all? { |child| always_writes?(child) }
+        when Prism::IfNode, Prism::UnlessNode, Prism::CaseNode, Prism::CaseMatchNode
+          Branches.exhaustive?(node) && Branches.of(node).all? { |branch| always_writes?(branch) }
+        when Prism::BeginNode
+          always_writes?(node.ensure_clause) || (always_writes?(node.statements) && rescues_always_write?(node.rescue_clause))
+        else false
+        end
+      end
+
       private
+        def rescues_always_write?(node)
+          return true if node.nil?
+
+          always_writes?(node.statements) && rescues_always_write?(node.compact_child_nodes.grep(Prism::RescueNode).first)
+        end
+
+        def call_always_writes?(node)
+          name = node.name
+          return true if tag?(node) || svg_builder?(node.receiver) || (name == :raise && node.receiver.nil?)
+          return Names::BUILDER_MARKUP.include?(name) && !Names::BUILDER_GROUPS.include?(name) if form_builder?(node.receiver)
+          return false unless dsl?(node) || helper?(node, Names::OUTPUT)
+
+          case name
+          when :plain, :component, :concat then text?(node.arguments&.arguments&.first)
+          when :cache, :cache_if, :cache_unless then node.block.is_a?(Prism::BlockNode) && always_writes?(node.block.body)
+          when :render then false
+          else true
+          end
+        end
+
+        # A literal that isn't empty.
+        def text?(node)
+          case node
+          when Prism::StringNode then !node.unescaped.empty?
+          when Prism::InterpolatedStringNode then node.parts.any? { |part| text?(part) }
+          when Prism::CallNode then node.name == :html_safe && text?(node.receiver)
+          else false
+          end
+        end
+
         def call_writes?(node)
           return true if tag?(node) || dsl?(node) || helper?(node, Names::OUTPUT)
           return true if builder?(node.receiver) && !Names::BUILDER_READERS.include?(node.name)

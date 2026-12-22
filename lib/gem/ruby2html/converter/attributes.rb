@@ -10,8 +10,10 @@ module Ruby2html
     # condition gets a value that is nil otherwise; several on one condition
     # become a splat.
     class Attributes
-      # Where nothing but the separation of the items matters
+      # Where nothing but the separation of the items matters, in style outside
+      # of its strings.
       COLLAPSED = %w[class style d points srcset sizes viewbox].freeze
+      CSS_STRING = /"[^"]*"|'[^']*'/
       GROUPED = /\A(data|aria)-([^_]+)\z/
 
       # A value that may be nil
@@ -27,6 +29,19 @@ module Ruby2html
         end
       end
 
+      # An argument to be. +name+ is a String, a Literal::Text for one with ERB
+      # in it, or nil for Keywords. +effect+: see RubyCode#effect.
+      Entry = Struct.new(:name, :value, :effect) do
+        # `data` for data-user-id
+        def group
+          name[GROUPED, 1] if name.is_a?(String)
+        end
+
+        def keywords?
+          value.is_a?(Keywords)
+        end
+      end
+
       def initialize(source, code, html:)
         @source = source
         @code = code
@@ -36,19 +51,15 @@ module Ruby2html
       # What to pass to the tag method for the items an element has.
       def arguments(items)
         entries = entries(items)
-        # Unknown keywords could hold a `data:` of their own, which would
-        # replace the whole hash, and any other name: a browser keeps the first
-        # attribute of a name, a call the last.
-        return in_reverse(entries).map { |name, value| argument(name, value) } if entries.any? { |entry| unknown?(entry) }
+        return in_reverse(entries, items).map { |entry| argument(entry) } if overlap?(entries)
 
-        groups = {}
-        entries.each_with_object([]) do |(name, value), arguments|
-          group = name.is_a?(String) && name[GROUPED, 1]
-          if !group || entries.any? { |other, _| other == group } then arguments << argument(name, value)
-          else
-            arguments << Literal::Pair.new("#{group}:", groups[group] = Literal::Group.new([])) unless groups.key?(group)
-            groups[group].items << argument(name[GROUPED, 2].tr('-', '_'), value)
-          end
+        groups = groups(entries)
+        entries.each_with_object([]) do |entry, arguments|
+          group = groups[entry.group]
+          next arguments << argument(entry) unless group
+
+          arguments << Literal::Pair.new("#{entry.group}:", Literal::Group.new(group)) if group.empty?
+          group << argument(entry, entry.name[GROUPED, 2].tr('-', '_'))
         end
       end
 
@@ -68,67 +79,117 @@ module Ruby2html
       end
 
       private
-        # [name, value] for each attribute; the name is a String, a
-        # Literal::Text for one with ERB in it, or nil for Keywords.
         def entries(items)
-          entries = []
-          items.each do |item|
+          seen = {} # name => whether it is set for sure
+          items.each_with_object([]) do |item, entries|
             case item
-            when Choice then entries.concat(choice(item, entries))
-            when Spread then entries << [nil, Keywords.new(item.code)]
+            when Choice
+              entry = choice(item, seen)
+              next unless entry
+
+              (entry.keywords? ? entry.value.names.to_a : [entry.name]).each { |name| seen[name] ||= false }
+              entries << entry
+            when Spread then entries << Entry.new(nil, Keywords.new(item.code, item.names), @code.effect([item.tag]))
             else
               name = name(item)
-              entries << [name, value(item)] unless set?(entries, name, item.offset)
+              next if set?(seen, name, item.offset)
+
+              entries << Entry.new(name, value(item), @code.effect(tags_in(item)))
+              seen[name] = true
             end
           end
-          entries
         end
 
-        def unknown?(entry)
-          entry.last.is_a?(Keywords) && entry.last.names.nil?
+        def tags_in(attribute)
+          [*attribute.name, *attribute.value].flat_map do |node|
+            case node
+            when Code then [node.tag]
+            when Choice then node.tags
+            else []
+            end
+          end
         end
 
-        def in_reverse(entries)
-          entries.slice_when { |a, b| unknown?(a) || unknown?(b) }.to_a.reverse.flatten(1)
+        # Whether Keywords may set what another attribute sets, or have a `data:`
+        # of their own: of two hashes a call keeps the last.
+        def overlap?(entries)
+          keywords = entries.select(&:keywords?)
+          return true if keywords.any? { |entry| entry.value.names.nil? }
+          return false if keywords.empty?
+
+          count = entries.flat_map { |entry| entry.keywords? ? entry.value.names : [entry.name, entry.group].uniq }.tally
+          keywords.any? { |entry| entry.value.names.any? { |name| count[name] > 1 } }
+        end
+
+        # A browser keeps the first attribute of a name, a call the last.
+        def in_reverse(entries, items)
+          parts = entries.slice_when { |a, b| a.keywords? || b.keywords? }.to_a
+          first, second = parts.map { |part| part.map(&:effect).max }.max(2)
+          return parts.reverse.flatten(1) unless second && @code.ordered?(first, second)
+
+          raise @source.error('the attributes have to change places, which their values may notice: assign them to variables above the tag',
+                              items.find { |item| !item.is_a?(Attribute) }.then { |item| item.is_a?(Spread) ? item.tag.from : item.offset })
+        end
+
+        # The groups (data, aria) to write as one hash, each with an Array for
+        # its arguments. That is where its first attribute is, so the others
+        # have to pass what is between.
+        def groups(entries)
+          names = entries.to_set(&:name)
+          %w[data aria].filter_map do |group|
+            next if names.include?(group)
+
+            between = nil # the effect of what they would have to pass
+            stays = entries.any? do |entry|
+              if entry.group == group
+                blocked = !between.nil? && @code.ordered?(between, entry.effect)
+                between ||= 0
+                blocked
+              else
+                between &&= [between, entry.effect].max
+                false
+              end
+            end
+            [group, []] unless stays
+          end.to_h
         end
 
         # Of two attributes with one name, a browser keeps the first.
-        def set?(entries, name, offset)
-          same = entries.select { |other, value| other == name || (value.is_a?(Keywords) && value.names&.include?(name)) }
-          return false if same.empty?
-          return true if same.none? { |_, value| value.is_a?(Conditional) || value.is_a?(Keywords) }
-
-          raise @source.error("the attribute #{name} is set twice, the first time on a condition", offset)
+        def set?(seen, name, offset)
+          seen.fetch(name) { return false } ||
+            raise(@source.error("the attribute #{name} is set twice, the first time on a condition", offset))
         end
 
-        def choice(choice, before)
+        # One Entry for all, nil when there is nothing left of them.
+        def choice(choice, seen)
           cases = choice.cases.map do |keyword, condition, items|
-            [keyword, condition, entries(items).reject { |name, _| name.is_a?(String) && set?(before, name, choice.offset) }]
+            [keyword, condition, entries(items).reject { |entry| entry.name.is_a?(String) && set?(seen, entry.name, choice.offset) }]
           end
           entries = cases.flat_map(&:last)
-          names = entries.map(&:first).uniq
-          return [] if entries.empty?
+          return if entries.empty?
 
+          effect = @code.effect(choice.tags)
+          names = entries.map(&:name).uniq
           if names.size == 1 && names.first
-            values = cases.map { |keyword, condition, (entry)| [keyword, condition, entry ? entry.last.inline : 'nil'] }
-            return [[names.first, Conditional.new("(#{Attributes.conditional(values)})")]]
+            values = cases.map { |keyword, condition, (entry)| [keyword, condition, entry ? entry.value.inline : 'nil'] }
+            return Entry.new(names.first, Conditional.new("(#{Attributes.conditional(values)})"), effect)
           end
 
           hashes = cases.map { |keyword, condition, inner| [keyword, condition, hash(inner)] }
           hashes << [nil, nil, '{}'] if hashes.last.first
-          names = names.grep(String) if entries.none? { |entry| unknown?(entry) }
-          [[nil, Keywords.new("**(#{Attributes.conditional(hashes)})", names.include?(nil) ? nil : names)]]
+          names = entries.flat_map { |entry| entry.keywords? ? entry.value.names || [nil] : [entry.name] }
+          Entry.new(nil, Keywords.new("**(#{Attributes.conditional(hashes)})", names.include?(nil) ? nil : names.grep(String)), effect)
         end
 
         def hash(entries)
-          entries.empty? ? '{}' : "{ #{entries.map { |name, value| argument(name, value).inline }.join(', ')} }"
+          entries.empty? ? '{}' : "{ #{entries.map { |entry| argument(entry).inline }.join(', ')} }"
         end
 
-        def argument(name, value)
-          return value if value.is_a?(Keywords)
+        def argument(entry, name = entry.name)
+          return entry.value if entry.keywords?
 
           key = name.is_a?(String) ? Literal.symbol_key(name) : "#{name.inline}:"
-          Literal::Pair.new(key, value)
+          Literal::Pair.new(key, entry.value)
         end
 
         def name(attribute)
@@ -149,7 +210,7 @@ module Ruby2html
           return Literal::Value.new(words?(name) ? "''" : 'true') if nodes.nil?
 
           nodes = nodes.reject { |node| node.is_a?(Code) && !node.tag.ruby? }
-          nodes = collapse(nodes) if COLLAPSED.include?(name)
+          nodes = collapse(nodes, name) if COLLAPSED.include?(name)
           list = tokens(nodes) if name == 'class'
           return list if list
 
@@ -229,8 +290,18 @@ module Ruby2html
           end)
         end
 
-        def collapse(nodes)
-          nodes = nodes.map { |node| node.is_a?(Text) ? Text.new(node.value.gsub(/\s+/, ' ')) : node }
+        # Whether each CSS string ends in the text it starts in.
+        def whole_strings?(css)
+          !css.include?('\\') && !css.gsub(CSS_STRING, '').match?(/["']/)
+        end
+
+        def collapse(nodes, name)
+          return nodes if name == 'style' && nodes.any? { |node| node.is_a?(Text) && !whole_strings?(node.value) }
+
+          spaces = name == 'style' ? /#{CSS_STRING}|\s+/o : /\s+/
+          nodes = nodes.map do |node|
+            node.is_a?(Text) ? Text.new(node.value.gsub(spaces) { |match| match.match?(/\A\s/) ? ' ' : match }) : node
+          end
           nodes.first.value = nodes.first.value.lstrip if nodes.first.is_a?(Text)
           nodes.last.value = nodes.last.value.rstrip if nodes.last.is_a?(Text)
           nodes.reject { |node| node.is_a?(Text) && node.value.empty? }

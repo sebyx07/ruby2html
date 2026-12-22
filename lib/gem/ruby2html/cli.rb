@@ -42,7 +42,7 @@ module Ruby2html
       status
     rescue Errno::EPIPE # the reader (`| head`) has seen enough
       discard_output
-      0
+      status || 0
     rescue SystemCallError => e # stdout is on a full disk
       discard_output
       @stderr.puts("ruby2html: #{e.message.sub(C_FUNCTION, '')}")

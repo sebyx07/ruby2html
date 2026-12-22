@@ -20,7 +20,7 @@ module Ruby2html
 
           case call.name
           when :link_to, :button_to
-            url = call.content[call.node.block ? 0 : 1]
+            url = call.content[call.block? ? 0 : 1]
             check_url(url, call) if url
           when :form_with
             url = call.attribute('url')

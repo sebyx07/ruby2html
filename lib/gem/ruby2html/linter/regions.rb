@@ -44,6 +44,7 @@ module Ruby2html
           when Prism::ClassNode, Prism::ModuleNode
             name = TypeIndex.qualify(node, place.namespace)
             visit_children(node, Place.new(type: @types[name], namespace: name, root: node))
+          when Prism::SingletonClassNode then visit_children(node, Place.new(**place.to_h, type: nil)) # self is the class
           when Prism::DefNode
             return add_component_method(node, place.type) if component?(place.type) && node.receiver.nil?
 
@@ -61,6 +62,7 @@ module Ruby2html
           return visit_children(node, place) unless node.block.is_a?(Prism::BlockNode)
 
           if Scope.render_block?(node) || html_block?(node, place)
+            [node.receiver, node.arguments].compact.each { |outside| visit(outside, place) }
             add(node.block.body, :dropped, :renderer, place.type, place.root)
           elsif node.name == :new && (constant = TypeIndex.constant_name(node.receiver))
             visit_children(node, Place.new(**place.to_h, type: anonymous_type(constant, node, place), method: nil))

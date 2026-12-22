@@ -101,15 +101,47 @@ RSpec.describe 'ruby2html:component' do
       expect(parent_after("class ApplicationComponent < ViewComponent::Base\nend\n")).to eq('Ruby2html::Component')
       expect(parent_after("class ApplicationComponent < ViewComponent::Base\nend\n", '--parent=BaseCard')).to eq('BaseCard')
     end
+
+    it 'is never the component itself' do
+      write('app/components/application_component.rb', "class ApplicationComponent < Ruby2html::Component\nend\n")
+      generate('ruby2html:component', 'Application', '--force')
+      expect(read('app/components/application_component.rb')).to start_with("class ApplicationComponent < Ruby2html::Component\n")
+    end
   end
 
   it 'rejects a field that no keyword argument can carry, and accepts the names Active Record reserves' do
-    ['class', 'user-name', '1st', "x = system('id')"].each do |name|
+    ['class', 'user-name', '1st', "x = system('id')", ''].each do |name|
       expect(generate('ruby2html:component', 'Card', name)).to include("'#{name}' can't be a component attribute")
       expect(generated_files).to eq([])
     end
     generate('ruby2html:component', 'Card', 'errors', 'attributes')
     expect(read('app/components/card_component.rb')).to include('def initialize(errors:, attributes:)')
+  end
+
+  it "rejects a field that would overwrite the renderer's state" do
+    state = nil
+    probe = Class.new(Ruby2html::Component) { define_method(:view_template) { div { state = instance_variables } } }
+    render_component(probe.new) { em 'x' }
+    expect(state).to include(:@current_output)
+
+    state.each do |variable|
+      name = variable.to_s.delete_prefix('@')
+      expect(generate('ruby2html:component', 'Card', name)).to include("'#{name}' can't be a component attribute")
+      expect(generated_files).to eq([])
+    end
+  end
+
+  it 'rejects a field given twice' do
+    expect(generate('ruby2html:component', 'Card', 'title', 'body', 'title:text')).to include("'title' can't be a component attribute")
+    expect(generated_files).to eq([])
+  end
+
+  it 'takes fields named like tags, helpers and methods of a component' do
+    fields = %w[content helpers render capture output title class_name object_id]
+    generate('ruby2html:component', 'Card', *fields)
+    load path('app/components/card_component.rb')
+    expect(render_component(CardComponent.new(**fields.index_by(&:to_sym))) { em 'x' })
+      .to eq(%(<div class="card">#{fields.map { |name| "<p>#{name}</p>" }.join}<em>x</em></div>))
   end
 
   it 'refuses to take the name of an existing class' do

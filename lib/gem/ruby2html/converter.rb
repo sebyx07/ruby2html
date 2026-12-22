@@ -42,6 +42,7 @@ module Ruby2html
     autoload :RubyCode, File.expand_path('converter/ruby_code', __dir__)
     autoload :Scopes, File.expand_path('converter/scopes', __dir__)
     autoload :Source, File.expand_path('converter/source', __dir__)
+    autoload :TargetFile, File.expand_path('converter/target_file', __dir__)
     autoload :Whitespace, File.expand_path('converter/whitespace', __dir__)
 
     # The source can't be converted faithfully. The message starts with the line.

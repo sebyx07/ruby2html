@@ -5,13 +5,32 @@ module Ruby2html
     class RubyCode
       # Replacements in the source, by byte offset.
       class Edits
+        # +opened+: for the closing part of a pair, where the opening one is.
+        Edit = Struct.new(:from, :to, :text, :opened) do
+          # At one place pairs are closed first, the innermost of them before
+          # the others.
+          def order
+            [from, opened ? 0 : 1, -opened.to_i]
+          end
+        end
+
         def initialize(source, edits = [])
           @source = source
           @edits = edits
         end
 
         def replace(from, to, text)
-          @edits << [from, to, text]
+          @edits << Edit.new(from, to, text)
+        end
+
+        def close(at, text, opened)
+          @edits << Edit.new(at, at, text, opened)
+          self
+        end
+
+        def wrap(from, to, before, after)
+          insert(from, before)
+          close(to, after, from)
         end
 
         def insert(at, text)
@@ -32,10 +51,10 @@ module Ruby2html
         def slice(from, to)
           cursor = from
           result = +''
-          inside = @edits.select { |start, finish, _| start >= from && finish <= to }.uniq
-          inside.sort_by.with_index { |(start, _, _), index| [start, index] }.each do |start, finish, text|
-            result << @source.slice(cursor, start) << text
-            cursor = finish
+          inside = @edits.select { |edit| edit.from >= from && edit.to <= to }.uniq
+          inside.sort_by.with_index { |edit, index| [*edit.order, index] }.each do |edit|
+            result << @source.slice(cursor, edit.from) << edit.text
+            cursor = edit.to
           end
           result << @source.slice(cursor, to)
         end

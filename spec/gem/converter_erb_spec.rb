@@ -1,5 +1,6 @@
 # frozen_string_literal: true
 
+require 'erb'
 require_relative 'render_spec_helper'
 
 RSpec.describe Ruby2html::Converter, 'with ERB' do
@@ -548,6 +549,72 @@ RSpec.describe Ruby2html::Converter, 'with ERB' do
       '<p data-a="1" <%= tag.attributes(**c) if d %>></p>' => "p(**(d ? { **c } : {}), 'data-a': 1)",
       "<p\n  <%# why %>\n  id=\"a\"></p>" => "# why\np id: 'a'",
       '<p <% a = 1 %> id="<%= a %>"></p>' => "a = 1\np id: a"
+    })
+  end
+
+  # ERB runs the tags from left to right. Ruby does so with the arguments of a
+  # call, but a hash of data-* is one argument, and the content is the first.
+  describe 'the order of expressions' do
+    it_converts({
+      # Expressions that only read may trade places.
+      '<i data-a="<%= x.id %>" title="<%= y(1) %>" data-b="<%= z %>"><%= w %></i>' => 'i w, data: { a: x.id, b: z }, title: y(1)',
+      '<i data-a="1" title="<%= x.shift %>" data-b="2">c</i>' => "i 'c', data: { a: 1, b: 2 }, title: x.shift",
+      '<i data-a="<%= x.shift %>" data-b="<%= x.shift %>" title="d"></i>' => "i data: { a: x.shift, b: x.shift }, title: 'd'",
+      '<i data-a="<%= n += 1 %>" title="<%= n += 1 %>" data-b="<%= n += 1 %>"></i>' =>
+        "i 'data-a': (n += 1), title: (n += 1), 'data-b': (n += 1)",
+      '<i aria-label="a" data-a="<%= x.shift %>" aria-busy="<%= x.any? %>" data-b="1"></i>' =>
+        "i 'aria-label': 'a', data: { a: x.shift, b: 1 }, 'aria-busy': x.any?",
+      '<li id="<%= x.shift %>"><%= x.shift %></li>' => "li id: x.shift do\n  plain x.shift\nend",
+      '<li class="<%= cycle(1, 2) %>"><%= x %></li>' => "li class: cycle(1, 2) do\n  plain x\nend",
+      '<li class="<%= x if y! %>"><%= x %></li>' => "li class: (x if y!) do\n  plain x\nend",
+      '<li id="a"><%= x.shift %></li>' => "li x.shift, id: 'a'",
+      '<input id="<%= x.shift %>" <%= tag.attributes(title: x.shift) %>>' => 'input id: x.shift, title: x.shift',
+      '<input id="<%= x.id %>" <%= tag.attributes(id: y, title: z) %>>' => 'input id: y, title: z, id: x.id',
+      '<i data-a="<%= x.id %>" <%= tag.attributes(data: { a: y }) %>></i>' => "i data: { a: y }, 'data-a': x.id",
+      '<i data-a="1" <%= tag.attributes(data: { b: x }) if y %>></i>' => "i(**(y ? { data: { b: x } } : {}), 'data-a': 1)",
+      '<object data-a="1" <% if x %>data="b" id="c"<% end %>></object>' => "object(**(x ? { data: 'b', id: 'c' } : {}), 'data-a': 1)"
+    })
+
+    it 'gives each expression the value it has in ERB' do
+      random = Random.new(RSpec.configuration.seed)
+      values = ['1', '<%= n %>', '<%= n %>', '<%= n += 1 %>', '<%= n += 1 if n.odd? %>', '<% if n.odd? %><%= n += 1 %><% else %>e<% end %>']
+      attributes = ->(html) { [html.scan(/ [\w-]+="[^"]*"/).sort, html[/>.*/]] }
+      200.times do
+        names = %w[id title data-a data-b data-c aria-a aria-b].shuffle(random:).first(random.rand(2..6))
+        source = "<i #{names.map { |name| %(#{name}="#{values.sample(random:)}") }.join(' ')}>#{values.sample(random:)}</i>"
+        code = convert(source)
+        n = 0
+        ruby = Ruby2html::Render.new { eval(code, binding, 'converted.html.rb') }.render
+        erb = ERB.new(source).result_with_hash(n: 0).gsub(/ [\w-]+=""/, '') # nil leaves the attribute out
+        expect(attributes.call(ruby)).to eq(attributes.call(erb)), -> { "#{source}\n#{code}\n#{ruby}\n#{erb}" }
+      end
+    end
+
+    {
+      '<i id="<%= x.shift %>" <%= tag.attributes(**y(x)) %>></i>' =>
+        'the attributes have to change places, which their values may notice: assign them to variables above the tag',
+      '<i id="<%= x %>" <% x = 2 %> title="<%= x %>"></i>' =>
+        '<% x = 2 %> would run before the attributes in front of it: move it above the tag'
+    }.each do |source, reason|
+      it("refuses #{source.inspect}") { expect { convert(source) }.to raise_error(described_class::Error, "line 1: #{reason}") }
+    end
+  end
+
+  # The parentheses, braces and the names of blocks that Ruby needs.
+  describe 'expressions with other precedence' do
+    it_converts({
+      '<i title="<% if x or y %>a<% else %>b<% end %>"></i>' => "i title: ((x or y) ? 'a' : 'b')",
+      '<i <% if x and y %>id="a"<% end %>></i>' => "i id: ('a' if (x and y))",
+      "<%= (x ? link_to('A', y) : 'b') if z %>" => "if z\n  if x\n    link_to('A', y)\n  else\n    plain 'b'\n  end\nend",
+      "<%= (x ? link_to('A', y) : 'b') unless z %>" => "unless z\n  if x\n    link_to('A', y)\n  else\n    plain 'b'\n  end\nend",
+      "<%= nil || content_tag(:b) do 'A' end %>" => "plain nil || content_tag(:b) { 'A' }",
+      "<%= x + content_tag(:b) do 'A' end %>" => "plain x + content_tag(:b) { 'A' }",
+      "<%= x ? content_tag(:b) do 'A' end : 1 %>" => "plain x ? content_tag(:b) { 'A' } : 1",
+      '<%= x(y do 1 end) || z %>' => 'plain x(y do 1 end) || z',
+      '<% s = svg_builder = 1 %><svg><text><%= svg_builder %></text></svg>' =>
+        "s = svg_builder = 1\nsvg do |svg_builder2|\n  svg_builder2.text svg_builder\nend",
+      '<%= form_with(model: x) do |f| %><%== f.label :a %><%= raw f.label :a, f.hint(:b) %><% end %>' =>
+        "form_with(model: x) do |f|\n  component capture { f.label(:a) }\n  plain raw(capture { f.label :a, f.hint(:b) })\nend"
     })
   end
 

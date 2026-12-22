@@ -266,6 +266,7 @@ module Ruby2html
         nbsp not ntilde oacute ocirc ograve ordf ordm oslash otilde ouml para plusmn pound quot raquo reg sect shy
         sup1 sup2 sup3 szlig thorn times uacute ucirc ugrave uml uuml yacute yen yuml
       ].to_set.freeze
+      LONGEST_LEGACY = LEGACY.map(&:size).max
 
       # What numeric references in 128..159 mean: windows-1252.
       C1 = "\u20AC\u0081\u201A\u0192\u201E\u2026\u2020\u2021\u02C6\u2030\u0160\u2039\u0152\u008D\u017D\u008F" \
@@ -299,7 +300,7 @@ module Ruby2html
             name = match[:name]
             return NAMED[name] + match[:equals] if match[:end] == ';' && NAMED.key?(name)
 
-            prefix = name.size.downto(2).lazy.map { |size| name[0, size] }.find { |candidate| LEGACY.include?(candidate) }
+            prefix = [name.size, LONGEST_LEGACY].min.downto(2).lazy.map { |size| name[0, size] }.find { |candidate| LEGACY.include?(candidate) }
             return unless prefix
 
             rest = "#{name.delete_prefix(prefix)}#{match[:end]}#{match[:equals]}"

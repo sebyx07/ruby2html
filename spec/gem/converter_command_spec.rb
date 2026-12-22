@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require_relative 'render_spec_helper'
+require 'open3'
 require 'tmpdir'
 
 RSpec.describe Ruby2html::Converter::Command do
@@ -72,6 +73,123 @@ RSpec.describe Ruby2html::Converter::Command do
       expect(Dir['*'].sort).to eq(%w[a.html.rb b.html.rb c.html.erb d.html.erb d.html.rb])
       expect(stderr.string).to end_with("2 converted, 2 failed\n")
     end
+  end
+
+  # Neither a template nor a file it would replace may be lost.
+  describe 'the files that are there' do
+    def files
+      paths = Dir.glob('**/*', File::FNM_DOTMATCH).select { |path| File.file?(path) }.sort
+      paths.zip(paths.map { |path| File.read(path) }).to_h
+    end
+
+    # Runs the block while the command converts, before it writes.
+    def meanwhile
+      allow(Ruby2html::Converter).to receive(:new).and_wrap_original do |original, *arguments, **options|
+        yield
+        original.call(*arguments, **options)
+      end
+    end
+
+    it 'stay when two templates would become the same file' do
+      before = { 'a.htm' => '<p>1</p>', 'a.html' => '<p>2</p>', 'c/B.html' => '<p>3</p>', 'c/b.erb' => '<p>4</p>', 'd.html' => '<p>5</p>', 'a.html.rb' => 'mine' }
+      write(before)
+      expect(run('.', '--write', '--force', '--delete')).to eq(1)
+      expect(files).to eq(before.except('d.html').merge('d.html.rb' => "p '5'\n"))
+      expect(stderr.string).to eq(<<~TEXT)
+        a.htm: a.html is converted to a.html.rb as well: rename one of them
+        a.html: a.htm is converted to a.html.rb as well: rename one of them
+        c/B.html: c/b.erb is converted to c/b.html.rb as well: rename one of them
+        c/b.erb: c/B.html is converted to c/B.html.rb as well: rename one of them
+        1 converted, 4 failed
+      TEXT
+      expect(run('a.htm', 'a.html', '--check')).to eq(1)
+    end
+
+    it 'are converted once, however often they are given' do
+      write('b/a.html' => '<p>a</p>')
+      expect(run('b/a.html', './b/a.html', 'b', '--write')).to eq(0)
+      expect(stderr.string).to start_with('1 converted, 0 failed')
+    end
+
+    it 'stay when the code cannot be written' do
+      skip 'no file size limit' unless RUBY_ENGINE == 'ruby' && Process.const_defined?(:RLIMIT_FSIZE)
+      before = { 'a.html' => "<p>#{'a' * 5000}</p>", 'a.html.rb' => 'mine', 'b.html' => "<p>#{'b' * 5000}</p>" }
+      write(before)
+      lib = File.expand_path('../../lib/gem', __dir__)
+      code = "trap('XFSZ', 'IGNORE'); require 'ruby2html'; exit Ruby2html::CLI.run(%w[convert . --write --force --delete])"
+      _, error, status = Open3.capture3(RbConfig.ruby, "-I#{lib}", '-e', code, rlimit_fsize: 2000)
+      expect(status.exitstatus).to eq(1)
+      expect(error).to match(/^a.html: File too large.*^b.html: File too large.*^0 converted, 2 failed$/m)
+      expect(files).to eq(before)
+    end
+
+    it 'stay when the command is interrupted' do
+      before = { 'a.html' => '<p>a</p>', 'a.html.rb' => 'mine' }
+      write(before)
+      allow(File).to receive(:rename).and_raise(Interrupt)
+      expect { run('a.html', '--write', '--force', '--delete') }.to raise_error(Interrupt)
+      expect(files).to eq(before)
+    end
+
+    it 'keep their permissions when they are replaced' do
+      skip 'no permissions on Windows' if Gem.win_platform?
+      write('a.html' => '<p>a</p>', 'a.html.rb' => 'mine')
+      File.chmod(0o640, 'a.html.rb')
+      expect(run('a.html', '--write', '--force')).to eq(0)
+      expect(File.stat('a.html.rb').mode & 0o777).to eq(0o640)
+      expect(files).to eq('a.html' => '<p>a</p>', 'a.html.rb' => "p 'a'\n")
+    end
+
+    it 'stay when they are read-only, or in a directory that is' do
+      skip 'no permissions' if Gem.win_platform? || Process.uid.zero?
+      before = { 'a.html' => '<p>a</p>', 'a.html.rb' => 'mine', 'b/c.html' => '<p>c</p>', 'b/d.html' => '<p>d</p>', 'b/d.html.rb' => 'mine' }
+      write(before)
+      File.chmod(0o444, 'a.html.rb')
+      File.chmod(0o555, 'b')
+      expect(run('.', '--write', '--force', '--delete')).to eq(1)
+      expect(stderr.string).to match(%r{\Aa.html: a.html.rb is read-only\nb/c.html: Permission denied.*\nb/d.html: Permission denied.*\n0 converted, 3 failed})
+      expect(files).to eq(before)
+    ensure
+      File.chmod(0o755, 'b') if File.exist?('b')
+    end
+
+    it 'stay when a symbolic link leads to them' do
+      skip 'no symbolic links' if Gem.win_platform?
+      before = { 'a.html' => '<p>a</p>', 'b.html' => '<p>b</p>', 'c.txt' => 'mine' }
+      write(before)
+      File.symlink('a.html', 'a.html.rb')
+      File.symlink('c.txt', 'b.html.rb')
+      File.symlink('nowhere', 'd.html.rb')
+      write('d.html' => '<p>d</p>')
+      expect(run('.', '--write', '--force', '--delete')).to eq(1)
+      expect(stderr.string).to include("a.html: a.html.rb is not a regular file\n", "b.html: b.html.rb is not a regular file\n", 'd.html: d.html.rb is not')
+      expect(files).to include(before)
+      expect(File.readlink('b.html.rb')).to eq('c.txt')
+    end
+
+    it 'stay when they appear while the template is converted' do
+      write('a.html' => '<p>a</p>')
+      meanwhile { File.write('a.html.rb', 'mine') }
+      expect(run('a.html', '--write', '--delete')).to eq(1)
+      expect(files).to eq('a.html' => '<p>a</p>', 'a.html.rb' => 'mine')
+    end
+
+    it 'stay when the template changes while it is converted' do
+      write('a.html' => '<p>a</p>')
+      meanwhile { File.write('a.html', '<p>edited</p>') }
+      expect(run('a.html', '--write', '--delete')).to eq(1)
+      expect(files).to eq('a.html' => '<p>edited</p>', 'a.html.rb' => "p 'a'\n")
+      expect(stderr.string).to start_with("a.html: changed while it was converted: not deleted\n")
+    end
+  end
+
+  # `ruby2html convert app --write | head -1`
+  it 'converts all files when nobody reads what it says' do
+    write('a.html' => '<p>a</p>', 'b.html' => '</p>', 'c.html' => '<p>c</p>')
+    [stdout, stderr].each { |stream| allow(stream).to receive(:write).and_raise(Errno::EPIPE) }
+    [stdout, stderr].each { |stream| allow(stream).to receive(:puts).and_raise(Errno::EPIPE) }
+    expect(run('.', '--write')).to eq(1)
+    expect(Dir['*.rb'].sort).to eq(%w[a.html.rb c.html.rb])
   end
 
   it 'goes on after a file that fails, and exits 1' do

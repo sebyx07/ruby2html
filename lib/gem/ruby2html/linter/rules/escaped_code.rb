@@ -12,6 +12,8 @@ module Ruby2html
         rule 'escaped-code', :error, 'JavaScript or CSS as escaped text: & < > and quotes come out as entities, which browsers do not decode there'
 
         ESCAPED = /[&<>"']/
+        # The types that make a <script> code. With any other it is data.
+        JAVASCRIPT = %r{\A\s*(?:module|(?:text|application)/(?:x-)?(?:java|ecma)script)?\s*\z}i
 
         def on_tag(call)
           return if call.svg? || !%i[script style].include?(call.name)
@@ -20,7 +22,7 @@ module Ruby2html
             characters = escaped_in(node)
             next unless characters
 
-            add(node, "the code of a <#{call.element}> is escaped like any text: #{characters} would be written as entities", hint(call))
+            add(node, "the code of a <#{call.element}> is escaped like any text: #{characters} would be written as entities", hint(call, node))
           end
         end
 
@@ -56,8 +58,16 @@ module Ruby2html
             Values.json?(node)
           end
 
-          def hint(call)
+          def hint(call, node)
             return 'if it is trusted: `style { plain css.html_safe }`' if call.name == :style
+
+            type = call.attribute('type')&.value
+            if type.is_a?(Prism::StringNode) && !JAVASCRIPT.match?(type.unescaped)
+              type = "type: #{type.location.slice}"
+              return "if it is trusted: `script(#{type}) { plain code.html_safe }`" unless with_json?(node)
+
+              return "keep the type, and escape the JSON for HTML: `script json_escape(#{source(node, 'data.to_json')}).html_safe, #{type}`"
+            end
 
             '`plain javascript_tag(code)`, or if it is trusted `script { plain code.html_safe }`'
           end

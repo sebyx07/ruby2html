@@ -162,6 +162,19 @@ RSpec.describe Ruby2html::CLI do
       end
     end
 
+    it 'keeps the status of a command that is done when its reader has gone' do
+      Dir.mktmpdir do |dir|
+        { 'a.html' => 'a', 'b.html' => '</p>', 'c.html' => 'c' }.each { |name, html| File.write("#{dir}/#{name}", html) }
+        reader, writer = IO.pipe
+        reader.close
+        system(*command, 'convert', dir, '--write', out: writer, err: File::NULL)
+        skip 'TruffleRuby lets the signal end the process' if $?.signaled?
+
+        expect($?.exitstatus).to eq(1)
+        expect(Dir.children(dir).grep(/rb/).sort).to eq(%w[a.html.rb c.html.rb])
+      end
+    end
+
     it 'reports output that cannot be written' do
       skip 'no /dev/full' unless File.exist?('/dev/full')
 

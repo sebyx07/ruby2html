@@ -67,6 +67,27 @@ RSpec.describe 'ruby2html:install' do
     expect(generated_files).to eq([application_component])
   end
 
+  it 'removes only its own initializer on destroy, not one the app wrote or changed' do
+    write(initializer, "Ruby2html.register_output_helper :icon\n")
+    generate('ruby2html:install')
+    expect(generate('ruby2html:install', behavior: :revoke)).to match(%r{skip\s+config/initializers/ruby2html\.rb})
+    expect(read(initializer)).to eq("Ruby2html.register_output_helper :icon\n")
+
+    FileUtils.rm(path(initializer))
+    generate('ruby2html:install')
+    changed = read(initializer).sub('# Ruby2html.', 'Ruby2html.')
+    write(initializer, changed)
+    generate('ruby2html:install', behavior: :revoke)
+    expect(read(initializer)).to eq(changed)
+  end
+
+  it 'removes its initializer from an API-only app too, and is fine without one' do
+    allow(Rails.application.config).to receive(:api_only).and_return(true)
+    generate('ruby2html:install')
+    2.times { generate('ruby2html:install', behavior: :revoke) }
+    expect(generated_files).to eq([application_component])
+  end
+
   describe '--agents' do
     let(:instructions) { File.read(File.expand_path('../../../../README.md', __dir__))[/^  ```markdown\n(.*?)^  ```/m, 1].gsub(/^  /, '') }
 

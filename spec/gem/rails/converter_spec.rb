@@ -298,10 +298,9 @@ RSpec.describe Ruby2html::Converter do
       end.join
     end
 
-    # Without the inline elements: a browser may well repeat those.
     places = lambda do |html|
       Nokogiri::HTML5("<!doctype html>#{html}").xpath('//body//text()[normalize-space()]|//br|//hr').map do |node|
-        [node.name, node.text, node.ancestors.map(&:name).grep_v(/\A(?:b|x-y)\z/)]
+        [node.name, node.text, node.ancestors.map(&:name)]
       end
     end
 

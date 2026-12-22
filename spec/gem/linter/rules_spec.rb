@@ -36,8 +36,7 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
           "case @a\nwhen 1 then »t('.a')\nelse »t('.b')\nend",
           "begin\n  »t('.a')\nrescue KeyError\n  »t('.b')\nensure\n  »t('.c')\nend",
           "div { strong 'Total'; »number_to_currency @total }",
-          "div { strong 'Total' if @bold; »number_to_currency @total }",
-          "div { @items.each { |item| li item }; »t('.more') }",
+          "div { if @bold then strong 'Total' else b 'Total' end; »number_to_currency @total }",
           '@items.each { |item| »number_to_currency item }',
           'ul { @items.map { |item| »t(item) } }',
           "link_to('/') { image_tag 'a.png', alt: ''; »t('.home') }",
@@ -63,6 +62,10 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
           view_component.call('»content'),
           "class CardComponent < Ruby2html::Component\n  def row\n    »t('.a')\n    t('.b')\n  end\nend",
           path: LinterSpecHelper::COMPONENT
+    # The block may get to its last value without having written: that is the content then.
+    accepts "div { strong 'Total' if @bold; number_to_currency @total }",
+            "ul { @items.each { |item| li item }; t('.none') }",
+            "div { content_for(:x) { p 'x' }; t('.x') }"
     accepts "h1 t('.title')",
             "td { t('.title') }",
             "td { @a ? t('.a') : t('.b') }",
@@ -121,6 +124,43 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
           "form_with(url: '/') { |f| div { f.label :name; »'*' } }",
           "span { span 'x'; »\"é\"; »'y' }"
     finds 'lost-text', view_component.call('»"text"'), component.call("»'text'"), path: LinterSpecHelper::COMPONENT
+    # On every path something was written: nothing is left of the last value.
+    finds 'lost-text',
+          "div { if @a then b 'x' else i 'x' end; »'y' }",
+          "div { if @a then b 'x' elsif @b then i 'x' else u 'x' end; »'y' }",
+          "div { case @a when 1 then b 'x' else i 'x' end; »'y' }",
+          "div { if @a then b 'x' else next 'z' end; »'y' }",
+          "div { begin; b 'x'; rescue KeyError; i 'x'; end; »'y' }",
+          "div { begin; foo; ensure; b 'x'; end; »'y' }",
+          "div { b('x') && foo; »'y' }",
+          "div { plain 'x'; »'y' }",
+          "div { plain \"\#{@a}: \"; »'y' }",
+          "div { cache(@a) { b 'x' }; »'y' }"
+    accepts "div { b 'x' if @show; 'fallback' }",
+            "div { b 'x' unless @show; 'fallback' }",
+            "div { @show && b('x'); 'fallback' }",
+            "div { @show ? b('x') : nil; 'fallback' }",
+            "div { case @a when 1 then b 'x' when 2 then i 'x' end; 'fallback' }",
+            "div { if @a then b 'x' elsif @b then i 'x' end; 'fallback' }",
+            "div { begin; b @x.fetch(:a); rescue KeyError; nil; end; 'fallback' }",
+            "div { b 'x' while more?; 'fallback' }",
+            "ul { @items.each { |item| li item }; 'none' }",
+            "div { cache(@a) { b 'x' if @show }; 'fallback' }",
+            "div { plain @note; 'none' }",
+            "div { render @posts; 'none' }",
+            "div { render 'flash'; 'none' }",
+            'div { b @a if @a; @b }',
+            '@users.each { |user| li { b user.name if user.admin?; user.name } }'
+    accepts component.call("div { content; 'fallback' }"), path: LinterSpecHelper::COMPONENT
+
+    it 'is right about what the renderer does with a value after a write that may not happen' do
+      html = ->(&block) { Ruby2html::Render.new(&block).render }
+      expect(html.call { div { b 'x' if false; 'y' } }).to eq('<div>y</div>')
+      expect(html.call { div { [].each { |item| li item }; 'y' } }).to eq('<div>y</div>')
+      expect(html.call { div { plain nil; 'y' } }).to eq('<div>y</div>')
+      expect(html.call { div { b 'x'; 'y' } }).to eq('<div><b>x</b></div>')
+    end
+
     accepts "td { 'x' }",
             "td { @a ? 'yes' : 'no' }",
             'td { @user.name }',
@@ -157,7 +197,12 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
           "plain content_tag(:p, »link_to('a', '/'))",
           "td »render('x')"
     finds 'output-as-argument', "svg { |s| s.g »link_to('a', '/') }", "svg { |s| s.g s.»path(d: 'M0 0') }",
-          "form_with(url: '/') { |f| div f.»label(:name), class: 'field' }"
+          "form_with(url: '/') { |f| div f.»label(:name), class: 'field' }",
+          "form_with(url: '/') { |f| f.fields_for(:a) { |g| li g.»label(:b) } }"
+    # What these yield returns its markup, unlike a form builder.
+    accepts "form_with(url: '/') { |f| f.collection_check_boxes(:a, @b, :c, :d) { |b| li b.check_box } }",
+            "form_with(url: '/') { |f| f.collection_radio_buttons(:a, @b, :c, :d) { |f| p { plain f.radio_button; plain f.label } } }",
+            "form_with(url: '/') { |f| f.collection_check_boxes(:a, @b, :c, :d) { |b| b.label { b.check_box + b.text } } }"
     accepts "form_with(url: '/') { |f| p f.object_name; p f.object.name; p f.rating_text(:stars); x = f.label(:a) }",
             'items.each { |f| p f.label(:x) }'
     accepts "li { a 'Home', href: '/' }", "li { link_to 'Home', '/' }", "li content_tag(:b, 'x')", "link_to('/') { image_tag 'x.png', alt: '' }"
@@ -238,8 +283,8 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
   end
 
   describe 'void-content' do
-    finds 'void-content', "input »'Name'", 'br »@x', "»img(src: 'x', alt: '') { span 'y' }", 'hr »nil.to_s'
-    accepts "input type: 'text'", 'br', 'br nil', 'col span: 2', 'input(*args)'
+    finds 'void-content', "input »'Name'", 'br »@x', "»img(src: 'x', alt: '') { span 'y' }", 'hr »nil.to_s', '»br(&@block)'
+    accepts "input type: 'text'", 'br', 'br nil', 'br(&nil)', 'col span: 2', 'input(*args)'
     accepts component.call("link 'x'", 'def link(text) = a(text)'), path: LinterSpecHelper::COMPONENT
   end
 
@@ -301,8 +346,12 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
           "div 'data-id': 1, data: { »id: 2 }",
           "div aria: { label: 'x' }, »'aria-label': 'y'",
           'div data: { a: 1 }, »data: { b: 2 }',
-          "div 'class' => 'a', »class: 'b'"
-    accepts "div class: 'a', id: 'b'", 'div data: { a: 1, b: { a: 2 } }', "div class: { id: @a }, id: 'x'"
+          "div 'class' => 'a', »class: 'b'",
+          "div class: 'a', »class: nil",
+          "div class: 'a', »class: 'b', 'data-id': 1, data: { »id: 2 }",
+          'div data: { a: 1 }, »data: { a: 2 }',
+          "div 'class' => 'a', class: 'b', »class: 'c'"
+    accepts "div class: 'a', id: 'b'", 'div data: { a: 1, b: { a: 2 } }', "div class: { id: @a }, id: 'x'", "div 'class' => 'a', class: nil", "div 'data-id': 1, data: { id: nil }"
 
     it 'proposes an Array for class alone' do
       expect(lint("div class: 'a', class: 'b'").first.hint).to eq("merge them: `class: ['a', 'b']`")
@@ -346,8 +395,19 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
             "script { plain 'a && b'.html_safe }",
             'script @data.to_json.html_safe',
             "p 'a < b'",
+            "script json_escape(@data.to_json).html_safe, type: 'application/json'",
             "svg { script 'if (a < b && c) {}'; style 'a > b {}' }",
             "svg { |s| s.script \"if (a < b) f('x')\"; s.style 'a > b {}' }"
+
+    it 'keeps data that is not JavaScript out of javascript_tag' do
+      hint = ->(source) { lint(source).first.hint }
+      expect(hint.call("script @data.to_json, type: 'application/json'"))
+        .to eq("keep the type, and escape the JSON for HTML: `script json_escape(@data.to_json).html_safe, type: 'application/json'`")
+      expect(hint.call("script '{\"imports\": {}}', type: 'importmap'")).to eq("if it is trusted: `script(type: 'importmap') { plain code.html_safe }`")
+      ["script 'a < b'", "script 'a < b', type: 'module'", "script 'a < b', type: 'text/javascript'", 'script "x = #{@data.to_json}"'].each do |source|
+        expect(hint.call(source)).to start_with('`plain javascript_tag(code)`')
+      end
+    end
 
     # An HTML integration point: what is in it is parsed as HTML again.
     finds 'escaped-code', "svg { |s| s.foreign_object { script »'a < b' } }", "svg { |s| s.desc { style »'a > b' } }"
@@ -364,6 +424,7 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
           "svg { @names.each { |name| script »\"add('\#{name}')\" } }",
           'svg { |s| s.script { »@code } }',
           'svg { |s| s.script { plain »@code } }',
+          "svg { |s| s.script { plain 'start();' if @a; »@code } }",
           "svg { |s| s.script { plain 'start();'; @names.each { |name| plain »\"add('\#{name}');\" } } }",
           "svg { |s| s.script { »(@a ? @code : 'x()') } }",
           "code = \"f('\#{@name}')\"\nsvg { |s| s.script »code }",
@@ -382,6 +443,7 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
             "svg { |s| s.script \"var name = '\#{j(@name)}'\" }",
             "svg { |s| s.script \"f(\#{@count.to_i}, '\#{t('.label')}')\" }",
             'svg { |s| s.script ANIMATION }',
+            "svg { |s| s.script { plain 'start();' if @a } }",
             "svg { |s| s.script { plain 'if (a < b) {}' } }",
             "svg { |s| s.script { @names.each { |name| plain \"add(\#{name.to_json});\" } } }",
             'svg { |s| s.text @name; s.title @title }',
@@ -474,6 +536,12 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
           "link_to(»params[:return_to]) { span 'Back' }",
           "button_to 'Go', »params[:url]",
           "url = params[:url]\na 'x', href: »url",
+          "url = '/home'\nurl = params[:next] if params[:next]\na 'x', href: »url",
+          "url = params[:next]\nurl ||= '/'\na 'x', href: »url",
+          "url = params[:next]\nurl = '/' if url.blank?\na 'x', href: »url",
+          "if @a then url = params[:next] else url = '/' end\na 'x', href: »url",
+          "url = params[:next]\nurl = url.strip\na 'x', href: »url",
+          "url = '/'\n@items.each { url = params[:next] }\na 'x', href: »url",
           "a 'x', href: »cookies[:back]",
           'form_with(url: »params[:url]) { |f| f.submit }',
           'svg { |s| s.a(href: »params[:u]) { s.path } }',
@@ -488,6 +556,12 @@ LinterSpecHelper.describe Ruby2html::Linter::Rules do
             "svg { |s| s.a(href: '/') { s.text params[:u] }; s.image href: image_path('a.png') }",
             '@links.each { |s| s.a href: params[:u] }',
             "url = params[:url]\nurl = '/' unless allowed?(url)\na 'x', href: url",
+            "url = params[:url]\nurl = '/'\na 'x', href: url",
+            "url = params[:url]\nif url.start_with?('/') then a 'x', href: url end",
+            "url = params[:url]\na 'x', href: url if url&.start_with?('/')",
+            "url = params[:url]\nurl.start_with?('/') && a('x', href: url)",
+            "url = params[:url]\nreturn unless LINKS.include?(url)\na 'x', href: url",
+            "url = '/'\na 'x', href: url\nurl = params[:url]",
             'p params[:q]'
   end
 

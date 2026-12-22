@@ -15,9 +15,11 @@ module Ruby2html
     #   # ruby2html:disable unsafe-html, lost-output   (alone on a line: the next line of code)
     #   # ruby2html:disable-file unsafe-html           (anywhere: the whole file)
     #
-    # Without rule ids the comment disables every rule.
+    # Without rule ids the comment disables every rule. A list with a typo in it
+    # is still a list: what isn't an id disables nothing.
     class Report
-      DIRECTIVE = /\#\s*ruby2html:disable(?<file>-file)?(?![\w-])[ \t]*(?<ids>[a-z][a-z-]*(?:\s*,\s*[a-z][a-z-]*)*)?/
+      DIRECTIVE = /\#\s*ruby2html:disable(?<file>-file)?(?:\s+(?<list>\S.*))?\s*\z/
+      ALL = /\A(?:--|\#)/ # no list, only a reason or another comment
 
       def initialize(path, source, comments)
         @path = path.dup.force_encoding(Encoding::UTF_8).scrub('?') # to print: with LC_ALL=C it is in another encoding
@@ -44,7 +46,8 @@ module Ruby2html
         def read_directive(location)
           return unless (directive = DIRECTIVE.match(location.slice))
 
-          ids = directive[:ids]&.split(/\s*,\s*/) || [:all]
+          list = directive[:list]
+          ids = list.nil? || list.match?(ALL) ? [:all] : list.split(/\s*,\s*/).map { |id| id[/\A\S+/] }
           return @file_rules.concat(ids) if directive[:file]
 
           line = location.start_line

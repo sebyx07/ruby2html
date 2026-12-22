@@ -32,17 +32,14 @@ module Ruby2html
 
       # Can the value start with something from the request? Only then does the
       # user choose the scheme and host of a URL: "/search?q=#{params[:q]}" is fine.
-      def user_controlled?(node, seen = [])
+      def user_controlled?(node)
         case node
-        when Prism::InterpolatedStringNode then user_controlled?(node.parts.first, seen)
+        when Prism::InterpolatedStringNode then user_controlled?(node.parts.first)
         when Prism::CallNode
-          request_data?(node) || (Names::SAME_START.include?(node.name) && !node.receiver.nil? && user_controlled?(node.receiver, seen))
+          request_data?(node) || (Names::SAME_START.include?(node.name) && !node.receiver.nil? && user_controlled?(node.receiver))
         when Prism::LocalVariableReadNode
-          return false if seen.include?(node.name)
-
-          values = locals[node.name]
-          values.is_a?(Array) && values.any? && values.all? { |value| user_controlled?(value, seen + [node.name]) }
-        else results_of(node).any? { |result| user_controlled?(result, seen) }
+          locals[node.name].is_a?(Array) && ReachingValues.new(@root, node).to_a.any? { |value| user_controlled?(value) }
+        else results_of(node).any? { |result| user_controlled?(result) }
         end
       end
 

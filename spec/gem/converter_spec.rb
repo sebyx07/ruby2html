@@ -89,6 +89,12 @@ RSpec.describe Ruby2html::Converter do
         end
       RUBY
     end
+
+    it 'reads HTML inside the MathML elements for text' do
+      source = '<math><mtext>one<br>two <img src=a> <b>c</b></mtext><annotation-xml encoding="text/html"><p>a<p>b</annotation-xml></math>'
+      expect(render(source)).to eq('<math><mtext>one<br />two <img src="a" /> <b>c</b></mtext>' \
+                                   '<annotation-xml encoding="text/html"><p>a</p><p>b</p></annotation-xml></math>')
+    end
   end
 
   describe 'optional end tags' do
@@ -108,7 +114,7 @@ RSpec.describe Ruby2html::Converter do
       '<ul><li><p>a<li>b</ul>' => '<ul><li><p>a</p></li><li>b</li></ul>',
       '<dl><dt><p>a<dd><p>b</dl>' => '<dl><dt><p>a</p></dt><dd><p>b</p></dd></dl>',
       '<table><tr><td><p>a<td>b<tr><td>c</table>' => '<table><tr><td><p>a</p></td><td>b</td></tr><tr><td>c</td></tr></table>',
-      '<div><a><p>a</a></div>b' => '<div><a><p>a</p></a></div>b',
+      '<div><x-y><p>a</x-y></div>b' => '<div><x-y><p>a</p></x-y></div>b',
       '<ruby>a<rp>(<rt>b<rp>)</ruby>' => '<ruby>a<rp>(</rp><rt>b</rt><rp>)</rp></ruby>',
       '<html><head><title>t</title><body><p>x' => '<html><head><title>t</title></head><body><p>x</p></body></html>'
     }.each do |source, html|
@@ -131,6 +137,10 @@ RSpec.describe Ruby2html::Converter do
       'href="?a=1&copy=2&amp;b"' => "href: '?a=1&copy=2&b'",
       'href="?a=1&b"' => "href: '?a=1&b'",
       'class=""' => "class: ''",
+      %q(style=" color:  red;
+        font: 'A  B' ") => %q(style: "color: red; font: 'A  B'"),
+      %q(style="font: 'A  B") => %q(style: "font: 'A  B"),
+      %q(style="content: '\\'  '") => "style: 'content: \\'\\\\\\'  \\''",
       "class=\"\n  a\n  b \"" => "class: 'a b'",
       'data-id="1" id="x" data-user-name="n"' => "data: { id: 1, user_name: 'n' }, id: 'x'",
       'aria-label="Close" aria-hidden="true"' => "aria: { label: 'Close', hidden: true }",
@@ -358,6 +368,12 @@ RSpec.describe Ruby2html::Converter do
       '<b><i>a</b></i>' => 'line 1: <i> is still open at </b> on line 1',
       # </a> and other inline end tags don't end a <p>, nor an <li>.
       "<div>\n<a><p>a</a>b</div>" => 'line 2: add the missing </p>: what follows may still be inside the <p>',
+      # The <div> would be in the <x-y>, whose end tag is ignored as well.
+      "<div>\n<x-y><p>a</x-y><div>b</div></div>" => 'line 2: add the missing </p>: what follows may still be inside the <p>',
+      # The <div> ended the first <p>, so </p> ends the second.
+      "<p><div></div>\n<x-y><p>a</x-y></p>b" => 'line 2: add the missing </p>: what follows may still be inside the <p>',
+      # A browser moves the <p> out of the link.
+      "<a>\n<p>a</a>" => 'line 2: add the missing </p>: what follows may still be inside the <p>',
       "<div>\n<x-y><li>a</x-y><i></i></div>" => 'line 2: add the missing </li>: what follows may still be inside the <li>',
       "a\n</p>" => 'line 2: </p> has no start tag',
       "\n<div class=\"a>" => 'line 2: the attribute value is never closed',

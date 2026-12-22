@@ -50,6 +50,13 @@ LinterSpecHelper.describe Ruby2html::Linter do
   end
 
   describe 'what is checked' do
+    it 'does not take a method in a template for its body' do
+      skip 'this Prism does not check it' if Prism.parse('next').success?
+      expect(rules("def helper\n  next\nend\np 'x'")).to eq(['syntax'])
+      expect(rules("class A\n  yield\nend")).to eq(['syntax'])
+      expect_clean("def helper = yield\ndiv { plain helper { 'x' } }\nnext if @done\nplain yield")
+    end
+
     it 'checks a whole template, whatever its variant' do
       %w[show.html.rb show.html+phone.rb show.en.html.rb show.turbo_stream.rb].each { |name| expect(rules("t('.x')", path: name)).to eq(['lost-output']) }
     end
@@ -63,6 +70,34 @@ LinterSpecHelper.describe Ruby2html::Linter do
       expect_offenses('lost-output', "x = ::Ruby2html::Render.new { »t('.x') }", path: 'a.rb')
       expect_offenses('lost-output', "html(self) { »t('.x') }", path: 'a.rb')
       expect_offenses('lost-output', "class A < B\n  def call\n    html do\n      »t('.x')\n    end\n  end\nend", path: 'a.rb')
+    end
+
+    it 'checks the arguments of a renderer block, too' do
+      expect_offenses('lost-output', "Ruby2html::Render.new(Ruby2html::Render.new { »t('.x') }) { »t('.y') }", path: 'a.rb')
+      expect_offenses('lost-output', "html(Ruby2html::Render.new { »t('.x') }) { »t('.y') }", path: 'a.rb')
+    end
+
+    it 'takes the singleton methods of a component for what they are' do
+      expect_clean("class A < Ruby2html::Component\n  class << self\n    def view_template = t('.x')\n  end\nend", path: 'a.rb')
+      expect_offenses('lost-output', "class A < Ruby2html::Component\n  class << self\n    def b = Render.new { »t('.x') }\n  end\nend", path: 'a.rb')
+    end
+
+    it 'finds a base class that a namespace defines at the top level' do
+      expect_offenses('lost-output', <<~RUBY, path: 'a.rb')
+        module UI
+          class ::Base < Ruby2html::Component; end
+          class ::Other::Base < Ruby2html::Component; end
+        end
+        class A < Base
+          def call = »t('.x')
+        end
+        class B < Other::Base
+          def call = »t('.x')
+        end
+        class C < UI::Base
+          def call = t('.x')
+        end
+      RUBY
     end
 
     it "leaves another library's html element alone" do
@@ -143,6 +178,23 @@ LinterSpecHelper.describe Ruby2html::Linter do
       expect(lint("#{offense}\n#{offense}\n# ruby2html:disable-file lost-output")).to be_empty
       expect(rules("#{offense}\ndiv 'a', 'b' # ruby2html:disable-file lost-output")).to eq(['positional-arguments'])
       expect(lint("# ruby2html:disable-file\n#{offense}\ndiv 'a', 'b'")).to be_empty
+    end
+
+    it 'disables nothing for a list that is not one of rule ids' do
+      ['Lost-output', ': lost-output', 'lost-outputs', 'lost_output', '*', '!'].each do |list|
+        expect(rules("#{offense} # ruby2html:disable #{list}")).to eq(['lost-output']), list
+        expect(rules("#{offense}\n# ruby2html:disable-file #{list}")).to eq(['lost-output']), list
+      end
+      expect(rules("#{offense} # ruby2html:disable: lost-output")).to eq(['lost-output'])
+      expect(rules("#{offense} # ruby2html:disable-line")).to eq(['lost-output'])
+    end
+
+    it 'disables every rule only without a list' do
+      ['', '  ', ' -- on purpose', ' # on purpose'].each do |rest|
+        expect(lint("#{offense} # ruby2html:disable#{rest}")).to be_empty, rest
+        expect(lint("#{offense}\n# ruby2html:disable-file#{rest}")).to be_empty, rest
+      end
+      expect(lint("#{offense} # ruby2html:disable lost-output because")).to be_empty
     end
 
     it 'does not read a string' do

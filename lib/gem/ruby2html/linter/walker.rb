@@ -7,7 +7,8 @@ module Ruby2html
     #
     # - :dropped    nothing: a statement that isn't the last one, a template's
     #               last one, the body of `each`
-    # - :late       nothing: the last value of a tag's block that already wrote
+    # - :late       nothing: the last value of a tag's block that has certainly
+    #               written by then
     # - :output     the content of a tag, unless its block writes something
     # - :content    an argument of a tag or markup helper, or interpolated
     # - :attribute  an attribute value
@@ -76,7 +77,7 @@ module Ruby2html
         def visit_statements(statements, position)
           *before, last = statements
           before.each { |statement| visit(statement, :dropped) }
-          position = :late if position == :output && before.any? { |statement| @scope.writes?(statement) }
+          position = :late if position == :output && before.any? { |statement| @scope.always_writes?(statement) }
           visit(last, position)
         end
 
@@ -155,7 +156,9 @@ module Ruby2html
           return if %w[Class Module Struct].include?(TypeIndex.constant_name(node.receiver))
 
           if @scope.form_builder?(node.receiver) || (@scope.own?(node) && call.name == :form_with)
-            @scope.with_parameters(call.block, :form) { visit(body, :output) }
+            # What collection_check_boxes and the like yield is no form builder: it returns its markup.
+            form = call.name == :form_with || Names::BUILDER_GROUPS.include?(call.name)
+            @scope.with_parameters(call.block, (:form if form)) { visit(body, :output) }
           elsif tag || @scope.svg_builder?(node.receiver) then visit_element(call, body)
           elsif @scope.dsl?(node) || @scope.helper?(node, Names::CAPTURING) || @scope.helper?(node, Names::RETURNING)
             @scope.with_parameters(call.block, nil) { visit(body, :output) }

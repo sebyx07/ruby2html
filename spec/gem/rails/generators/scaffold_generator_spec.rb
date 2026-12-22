@@ -63,6 +63,19 @@ RSpec.describe 'ruby2html:scaffold' do
       expect(read('app/views/admin/blog_posts/show.html.rb')).to include('link_to "Edit this blog post", edit_admin_blog_post_path(@blog_post)')
     end
 
+    # The model's own partial is _form too then, which Rails' ERB scaffold writes over the form.
+    it 'gives the form of a model called Form a partial of its own' do
+      write('config/routes.rb', "Rails.application.routes.draw do\nend\n")
+      ['Form', 'Admin::Form'].each do |model|
+        views = "app/views/#{model.pluralize.underscore}"
+        scaffold(model.dup, 'title')
+        expect(generated_files.grep(/#{views}/)).to eq(%w[_form _form_fields edit index new show].map { |view| "#{views}/#{view}.html.rb" })
+        expect(read("#{views}/_form.html.rb")).to start_with('div id: dom_id(form) do')
+        scaffold(model.dup, 'title', behavior: :revoke)
+        expect(generated_files.grep(/views/)).to eq([])
+      end
+    end
+
     it 'writes no views for an API controller' do
       scaffold('Article', 'title', '--api')
       expect(generated_files).to eq(['app/controllers/articles_controller.rb'])
@@ -144,6 +157,50 @@ RSpec.describe 'ruby2html:scaffold' do
       expect(html).to include('1 error prohibited this profile from being saved:', '<li>Name can&#39;t be &lt;blank&gt;</li>',
                               '<trix-editor', 'enctype="multipart/form-data"', 'name="profile[password_confirmation]"',
                               'multiple="multiple"', 'name="profile[user_id]"', 'type="date"')
+    end
+  end
+
+  # A tag, part of the DSL, a helper, a block parameter: names the templates use themselves.
+  describe 'a model named like something in the templates' do
+    before do
+      skip routes_on_jruby if RUBY_ENGINE == 'jruby'
+    end
+
+    def render_pages(engine, model)
+      klass = stub_const(model, Class.new do
+        include ActiveModel::Model
+        attr_accessor :id, :title
+
+        def persisted? = !id.nil?
+        def to_key = id && [id]
+        def to_param = id&.to_s
+      end)
+      record = klass.new(id: 5, title: 'T & U')
+      invalid = klass.new.tap { |blank| blank.errors.add(:title, 'is missing') }
+      singular, plural = model.underscore, model.underscore.pluralize
+
+      generate("#{engine}:scaffold", model.dup, 'title', into: path(engine))
+      controller = Class.new(ApplicationController) { define_singleton_method(:name) { "#{model.pluralize}Controller" } }
+      controller.view_paths = [path("#{engine}/app/views")]
+      { index: { plural => [record] }, show: { singular => record }, edit: { singular => record }, new: { singular => invalid } }
+        .to_h { |page, assigns| [page, normalize_html(controller.render("#{plural}/#{page}", assigns:, layout: false))] }
+    end
+
+    it 'has the pages of the ERB scaffold' do
+      models = %w[Div Plain Notice Error Content Helper]
+      write('config/routes.rb', "Rails.application.routes.draw { #{models.map { |model| "resources :#{model.tableize}" }.join('; ')} }\n")
+      add_routes('config/routes.rb')
+      models.each { |model| expect(render_pages('ruby2html', model)).to eq(render_pages('erb', model)) }
+    end
+
+    it 'has working pages for a model called Form, which the ERB scaffold has not' do
+      write('config/routes.rb', "Rails.application.routes.draw { resources :forms }\n")
+      add_routes('config/routes.rb')
+      pages = render_pages('ruby2html', 'Form')
+      expect(pages[:index]).to include('<div id="form_5">', 'T &amp; U')
+      expect(pages[:show]).to include('<div id="form_5">', 'T &amp; U')
+      expect(pages[:edit]).to include('<input type="text" value="T &amp; U" name="form[title]" id="form_title">')
+      expect(pages[:new]).to include('1 error prohibited this form from being saved:', '<li>Title is missing</li>', 'name="form[title]"')
     end
   end
 

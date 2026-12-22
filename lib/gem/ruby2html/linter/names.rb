@@ -86,6 +86,8 @@ module Ruby2html
         radio_button range_field rich_text_area rich_textarea search_field select submit telephone_field text_area
         text_field textarea time_field time_select time_zone_select url_field week_field weekday_select
       NAMES
+      # The ones that only return what their block writes.
+      BUILDER_GROUPS = set('fields fields_for')
       # FormBuilder methods that return a value instead of a field.
       BUILDER_READERS = set('object object_name field_id field_name index options multipart multipart? emitted_hidden_id?')
     end

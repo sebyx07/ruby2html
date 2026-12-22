@@ -27,13 +27,14 @@ module Ruby2html
             check_code(call.block ? returned(call) : call.content.first, call) if call.name == :script && call.svg?
           end
 
-          # What the block returns, if that is the content: it wrote nothing (what
-          # plain writes is checked there), and an Array is ignored.
+          # What the block returns, if that may be the content: nothing was written
+          # before (what plain writes is checked there), and an Array is ignored.
           def returned(call)
-            body = call.block.body
-            return if !body.is_a?(Prism::StatementsNode) || call.scope.writes?(body)
+            return unless call.block.body.is_a?(Prism::StatementsNode)
 
-            last = body.body.last
+            *before, last = call.block.body.body
+            return if call.scope.writes?(last) || before.any? { |statement| call.scope.always_writes?(statement) }
+
             last unless last.is_a?(Prism::CallNode) && (Names::ITERATORS.include?(last.name) || Names::MAPPERS.include?(last.name))
           end
 

@@ -3,18 +3,15 @@ module Ruby2html
   module DSL
     # `<a>`: a link to a page, a file, an address or a place in this page (`href:`).
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/a
-    def a: (?content content, **attribute_value attributes) -> nil
-          | (**attribute_value attributes) { () -> void } -> nil
+    def a: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<abbr>`: an abbreviation; `title:` gives the full form.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/abbr
-    def abbr: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def abbr: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<address>`: contact information for a person, an organization or the nearest article.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/address
-    def address: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def address: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<area>`: a clickable region of an image map (`map`).
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/area
@@ -22,23 +19,19 @@ module Ruby2html
 
     # `<article>`: a self-contained composition: a post, a product card, a comment.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/article
-    def article: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def article: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<aside>`: content only indirectly related to the main content: a sidebar, a callout.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/aside
-    def aside: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def aside: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<audio>`: embedded sound, from `src:` or nested `source` elements.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/audio
-    def audio: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def audio: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<b>`: text that draws attention without extra importance (see `strong`).
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/b
-    def b: (?content content, **attribute_value attributes) -> nil
-          | (**attribute_value attributes) { () -> void } -> nil
+    def b: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<base>`: the base URL and default target of every relative URL in the document.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/base
@@ -46,23 +39,19 @@ module Ruby2html
 
     # `<bdi>`: text whose direction is isolated from its surroundings, such as a user name.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/bdi
-    def bdi: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def bdi: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<bdo>`: text with an overridden direction (`dir:`).
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/bdo
-    def bdo: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def bdo: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<blockquote>`: a quotation set off as a block; `cite:` is its source URL.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/blockquote
-    def blockquote: (?content content, **attribute_value attributes) -> nil
-                   | (**attribute_value attributes) { () -> void } -> nil
+    def blockquote: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<body>`: the content of the document.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/body
-    def body: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def body: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<br>`: a line break inside text.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/br
@@ -70,28 +59,23 @@ module Ruby2html
 
     # `<button>`: a button; inside a form it submits unless `type: "button"`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/button
-    def button: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def button: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<canvas>`: a bitmap drawn by script.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/canvas
-    def canvas: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def canvas: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<caption>`: the title of a table, as its first child.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/caption
-    def caption: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def caption: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<cite>`: the title of a cited work.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/cite
-    def cite: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def cite: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<code>`: a fragment of computer code.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/code
-    def code: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def code: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<col>`: one or more columns of a `colgroup`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/col
@@ -99,63 +83,51 @@ module Ruby2html
 
     # `<colgroup>`: a group of table columns.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/colgroup
-    def colgroup: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def colgroup: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<data>`: content with its machine-readable form in `value:`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/data
-    def data: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def data: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<datalist>`: the suggested `option`s of an `input` (its `list:`).
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/datalist
-    def datalist: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def datalist: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<dd>`: the description of the preceding `dt`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dd
-    def dd: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def dd: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<del>`: text removed from the document.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/del
-    def del: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def del: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<details>`: a disclosure widget: its `summary` stays visible, the rest opens on demand.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/details
-    def details: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def details: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<dfn>`: the term being defined by the surrounding sentence.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dfn
-    def dfn: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def dfn: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<dialog>`: a dialog box, modal when opened with `showModal()`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dialog
-    def dialog: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def dialog: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<div>`: a generic block container with no meaning of its own.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/div
-    def div: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def div: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<dl>`: a description list of `dt` terms and `dd` descriptions.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dl
-    def dl: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def dl: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<dt>`: a term in a description list.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/dt
-    def dt: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def dt: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<em>`: text with stress emphasis.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/em
-    def em: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def em: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<embed>`: external content handled by the browser or a plugin.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/embed
@@ -163,73 +135,59 @@ module Ruby2html
 
     # `<fieldset>`: a group of form controls, named by its `legend`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/fieldset
-    def fieldset: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def fieldset: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<figcaption>`: the caption of the parent `figure`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/figcaption
-    def figcaption: (?content content, **attribute_value attributes) -> nil
-                   | (**attribute_value attributes) { () -> void } -> nil
+    def figcaption: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<figure>`: self-contained content with an optional caption: an image, a diagram, a listing.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/figure
-    def figure: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def figure: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<footer>`: the footer of the nearest section or of the page.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/footer
-    def footer: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def footer: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<form>`: controls that submit information to a server.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/form
-    def form: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def form: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<h1>`: the top-level heading.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/Heading_Elements
-    def h1: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def h1: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<h2>`: a second-level heading.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/Heading_Elements
-    def h2: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def h2: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<h3>`: a third-level heading.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/Heading_Elements
-    def h3: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def h3: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<h4>`: a fourth-level heading.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/Heading_Elements
-    def h4: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def h4: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<h5>`: a fifth-level heading.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/Heading_Elements
-    def h5: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def h5: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<h6>`: a sixth-level heading.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/Heading_Elements
-    def h6: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def h6: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<head>`: the metadata of the document: title, styles, scripts.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/head
-    def head: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def head: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<header>`: introductory content of the nearest section or of the page.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/header
-    def header: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def header: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<hgroup>`: a heading together with its subtitle or tagline paragraphs.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/hgroup
-    def hgroup: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def hgroup: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<hr>`: a thematic break between paragraphs.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/hr
@@ -237,18 +195,15 @@ module Ruby2html
 
     # `<html>`: the root element of the document; set `lang:`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/html
-    def html: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def html: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<i>`: text in an alternate voice: a term, a thought, a foreign phrase.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/i
-    def i: (?content content, **attribute_value attributes) -> nil
-          | (**attribute_value attributes) { () -> void } -> nil
+    def i: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<iframe>`: another page embedded in this one.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe
-    def iframe: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def iframe: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<img>`: an image; `alt:` is its text alternative.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/img
@@ -260,28 +215,23 @@ module Ruby2html
 
     # `<ins>`: text added to the document.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/ins
-    def ins: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def ins: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<kbd>`: user input: keys, voice, a menu choice.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/kbd
-    def kbd: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def kbd: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<label>`: the caption of a form control (`for:` its id, or wrap the control).
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/label
-    def label: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def label: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<legend>`: the caption of the parent `fieldset`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/legend
-    def legend: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def legend: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<li>`: an item of a `ul`, `ol` or `menu`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/li
-    def li: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def li: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<link>`: a relation to an external resource, most often a stylesheet or an icon.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/link
@@ -289,28 +239,23 @@ module Ruby2html
 
     # `<main>`: the dominant content of the page, once per page.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/main
-    def main: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def main: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<map>`: an image map: named `area`s for an `img`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/map
-    def map: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def map: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<mark>`: text highlighted for its relevance to the reader.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/mark
-    def mark: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def mark: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<math>`: a MathML formula; write its elements with `custom_element`.
     # https://developer.mozilla.org/en-US/docs/Web/MathML/Reference/Element/math
-    def math: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def math: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<menu>`: a list of commands, a semantic alternative to `ul`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/menu
-    def menu: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def menu: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<meta>`: document metadata: charset, viewport, description.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meta
@@ -318,48 +263,39 @@ module Ruby2html
 
     # `<meter>`: a scalar value within a known range.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/meter
-    def meter: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def meter: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<nav>`: a block of navigation links.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/nav
-    def nav: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def nav: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<noscript>`: content for browsers that do not run scripts.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/noscript
-    def noscript: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def noscript: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<object>`: an external resource, with fallback content inside.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/object
-    def object: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def object: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<ol>`: an ordered list of `li`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/ol
-    def ol: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def ol: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<optgroup>`: a labelled group of `option`s in a `select`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/optgroup
-    def optgroup: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def optgroup: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<option>`: a choice in a `select` or `datalist`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/option
-    def option: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def option: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<output>`: the result of a calculation or of a user action.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/output
-    def output: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def output: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<p>`: a paragraph.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/p
-    def p: (?content content, **attribute_value attributes) -> nil
-          | (**attribute_value attributes) { () -> void } -> nil
+    def p: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<param>`: a parameter of an `object` (deprecated).
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/param
@@ -367,83 +303,67 @@ module Ruby2html
 
     # `<picture>`: alternative `source`s for one `img`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/picture
-    def picture: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def picture: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<pre>`: preformatted text: whitespace is kept.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/pre
-    def pre: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def pre: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<progress>`: the completion of a task.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/progress
-    def progress: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def progress: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<q>`: a short inline quotation.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/q
-    def q: (?content content, **attribute_value attributes) -> nil
-          | (**attribute_value attributes) { () -> void } -> nil
+    def q: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<rp>`: parentheses around an `rt` for browsers without ruby support.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/rp
-    def rp: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def rp: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<rt>`: the pronunciation in a `ruby` annotation.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/rt
-    def rt: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def rt: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<ruby>`: text with small annotations, for East Asian pronunciation.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/ruby
-    def ruby: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def ruby: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<s>`: text that is no longer accurate or relevant.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/s
-    def s: (?content content, **attribute_value attributes) -> nil
-          | (**attribute_value attributes) { () -> void } -> nil
+    def s: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<samp>`: sample output of a program.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/samp
-    def samp: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def samp: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<script>`: code or data; the content is escaped, so insert trusted code with `plain code.html_safe`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/script
-    def script: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def script: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<search>`: the controls that search or filter the page.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/search
-    def search: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def search: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<section>`: a thematic section of the document, normally with a heading.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/section
-    def section: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def section: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<select>`: a menu of `option`s.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/select
-    def select: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def select: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<selectedcontent>`: a copy of the chosen `option` inside a customizable `select`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/selectedcontent
-    def selectedcontent: (?content content, **attribute_value attributes) -> nil
-                        | (**attribute_value attributes) { () -> void } -> nil
+    def selectedcontent: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<slot>`: a placeholder in a web component that its user fills with markup.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/slot
-    def slot: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def slot: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<small>`: side comments and small print.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/small
-    def small: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def small: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<source>`: one media resource for `picture`, `audio` or `video`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/source
@@ -451,93 +371,75 @@ module Ruby2html
 
     # `<span>`: a generic inline container with no meaning of its own.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/span
-    def span: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def span: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<strong>`: text of strong importance, seriousness or urgency.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/strong
-    def strong: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def strong: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<style>`: CSS for the document; the content is escaped like any text.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/style
-    def style: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def style: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<sub>`: subscript text.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/sub
-    def sub: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def sub: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<summary>`: the visible heading of a `details` element.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/summary
-    def summary: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def summary: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<sup>`: superscript text.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/sup
-    def sup: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def sup: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<svg>`: inline vector graphics; the block gets a Ruby2html::SVG builder for the SVG elements.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/svg
-    def svg: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { (SVG svg) -> void } -> nil
+    def svg: (?content content, **attribute_value attributes) ?{ (SVG svg) -> void } -> nil
 
     # `<table>`: tabular data in rows and columns.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/table
-    def table: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def table: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<tbody>`: the body rows of a table.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/tbody
-    def tbody: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def tbody: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<td>`: a data cell of a table.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/td
-    def td: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def td: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<template>`: markup that is not rendered until a script clones it.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/template
-    def template: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def template: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<textarea>`: a multi-line text control; the content is its initial value.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/textarea
-    def textarea: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def textarea: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<tfoot>`: the summary rows at the foot of a table.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/tfoot
-    def tfoot: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def tfoot: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<th>`: a header cell of a table.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/th
-    def th: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def th: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<thead>`: the header rows of a table.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/thead
-    def thead: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def thead: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<time>`: a date, a time or a duration; `datetime:` is the machine-readable form.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/time
-    def time: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def time: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<title>`: the title of the document, shown in the browser tab.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/title
-    def title: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def title: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<tr>`: a row of table cells.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/tr
-    def tr: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def tr: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<track>`: subtitles or captions for `audio` and `video`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/track
@@ -545,33 +447,27 @@ module Ruby2html
 
     # `<turbo-frame>`: a Hotwire Turbo frame: a part of the page that navigates on its own.
     # https://turbo.hotwired.dev/reference/frames
-    def turbo_frame: (?content content, **attribute_value attributes) -> nil
-                    | (**attribute_value attributes) { () -> void } -> nil
+    def turbo_frame: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<turbo-stream>`: a Hotwire Turbo stream action: append, replace, update or remove a target.
     # https://turbo.hotwired.dev/reference/streams
-    def turbo_stream: (?content content, **attribute_value attributes) -> nil
-                     | (**attribute_value attributes) { () -> void } -> nil
+    def turbo_stream: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<u>`: text with a non-textual annotation, such as a spelling mistake.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/u
-    def u: (?content content, **attribute_value attributes) -> nil
-          | (**attribute_value attributes) { () -> void } -> nil
+    def u: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<ul>`: an unordered list of `li`.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/ul
-    def ul: (?content content, **attribute_value attributes) -> nil
-           | (**attribute_value attributes) { () -> void } -> nil
+    def ul: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<var>`: a variable in a formula or a program.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/var
-    def var: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def var: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<video>`: an embedded video, from `src:` or nested `source` elements.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/video
-    def video: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def video: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<wbr>`: a place where the browser may break a long word.
     # https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/wbr
@@ -581,317 +477,254 @@ module Ruby2html
   class SVG
     # `<a>`: a link around other SVG elements.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/a
-    def a: (?content content, **attribute_value attributes) -> nil
-          | (**attribute_value attributes) { () -> void } -> nil
+    def a: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<animate>`: an animation of one attribute over time.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/animate
-    def animate: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def animate: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<animateMotion>`: an animation of an element along a motion path.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/animateMotion
-    def animate_motion: (?content content, **attribute_value attributes) -> nil
-                       | (**attribute_value attributes) { () -> void } -> nil
+    def animate_motion: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<animateTransform>`: an animation of a transformation: translate, scale, rotate, skew.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/animateTransform
-    def animate_transform: (?content content, **attribute_value attributes) -> nil
-                          | (**attribute_value attributes) { () -> void } -> nil
+    def animate_transform: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<circle>`: a circle: `cx:`, `cy:`, `r:`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/circle
-    def circle: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def circle: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<clipPath>`: a clipping path, applied through `clip-path`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/clipPath
-    def clip_path: (?content content, **attribute_value attributes) -> nil
-                  | (**attribute_value attributes) { () -> void } -> nil
+    def clip_path: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<defs>`: definitions for later use, not drawn where they are written.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/defs
-    def defs: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def defs: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<desc>`: a long description of the parent element for assistive technology.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/desc
-    def desc: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def desc: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<ellipse>`: an ellipse: `cx:`, `cy:`, `rx:`, `ry:`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/ellipse
-    def ellipse: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def ellipse: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feBlend>`: a filter step that combines two images with a blend mode.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feBlend
-    def fe_blend: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def fe_blend: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feColorMatrix>`: a filter step that transforms colors with a matrix.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feColorMatrix
-    def fe_color_matrix: (?content content, **attribute_value attributes) -> nil
-                        | (**attribute_value attributes) { () -> void } -> nil
+    def fe_color_matrix: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feComponentTransfer>`: a filter step that remaps each color channel.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feComponentTransfer
-    def fe_component_transfer: (?content content, **attribute_value attributes) -> nil
-                              | (**attribute_value attributes) { () -> void } -> nil
+    def fe_component_transfer: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feComposite>`: a filter step that combines two images pixel by pixel.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feComposite
-    def fe_composite: (?content content, **attribute_value attributes) -> nil
-                     | (**attribute_value attributes) { () -> void } -> nil
+    def fe_composite: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feConvolveMatrix>`: a filter step that applies a convolution: blur, sharpen, emboss.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feConvolveMatrix
-    def fe_convolve_matrix: (?content content, **attribute_value attributes) -> nil
-                           | (**attribute_value attributes) { () -> void } -> nil
+    def fe_convolve_matrix: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feDiffuseLighting>`: a filter step that lights the image by its alpha channel, diffusely.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feDiffuseLighting
-    def fe_diffuse_lighting: (?content content, **attribute_value attributes) -> nil
-                            | (**attribute_value attributes) { () -> void } -> nil
+    def fe_diffuse_lighting: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feDisplacementMap>`: a filter step that displaces one image by the pixels of another.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feDisplacementMap
-    def fe_displacement_map: (?content content, **attribute_value attributes) -> nil
-                            | (**attribute_value attributes) { () -> void } -> nil
+    def fe_displacement_map: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feDistantLight>`: a light source at infinite distance, for a lighting filter.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feDistantLight
-    def fe_distant_light: (?content content, **attribute_value attributes) -> nil
-                         | (**attribute_value attributes) { () -> void } -> nil
+    def fe_distant_light: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feDropShadow>`: a filter step that adds a drop shadow.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feDropShadow
-    def fe_drop_shadow: (?content content, **attribute_value attributes) -> nil
-                       | (**attribute_value attributes) { () -> void } -> nil
+    def fe_drop_shadow: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feFlood>`: a filter step that fills the filter region with one color.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feFlood
-    def fe_flood: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def fe_flood: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feFuncA>`: the transfer function of the alpha channel in `feComponentTransfer`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feFuncA
-    def fe_func_a: (?content content, **attribute_value attributes) -> nil
-                  | (**attribute_value attributes) { () -> void } -> nil
+    def fe_func_a: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feFuncB>`: the transfer function of the blue channel in `feComponentTransfer`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feFuncB
-    def fe_func_b: (?content content, **attribute_value attributes) -> nil
-                  | (**attribute_value attributes) { () -> void } -> nil
+    def fe_func_b: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feFuncG>`: the transfer function of the green channel in `feComponentTransfer`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feFuncG
-    def fe_func_g: (?content content, **attribute_value attributes) -> nil
-                  | (**attribute_value attributes) { () -> void } -> nil
+    def fe_func_g: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feFuncR>`: the transfer function of the red channel in `feComponentTransfer`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feFuncR
-    def fe_func_r: (?content content, **attribute_value attributes) -> nil
-                  | (**attribute_value attributes) { () -> void } -> nil
+    def fe_func_r: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feGaussianBlur>`: a filter step that blurs the image.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feGaussianBlur
-    def fe_gaussian_blur: (?content content, **attribute_value attributes) -> nil
-                         | (**attribute_value attributes) { () -> void } -> nil
+    def fe_gaussian_blur: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feImage>`: a filter step that loads an external image.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feImage
-    def fe_image: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def fe_image: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feMerge>`: a filter step that layers the results of others (`feMergeNode`).
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feMerge
-    def fe_merge: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def fe_merge: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feMergeNode>`: one layer of an `feMerge`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feMergeNode
-    def fe_merge_node: (?content content, **attribute_value attributes) -> nil
-                      | (**attribute_value attributes) { () -> void } -> nil
+    def fe_merge_node: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feMorphology>`: a filter step that thickens or thins the image.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feMorphology
-    def fe_morphology: (?content content, **attribute_value attributes) -> nil
-                      | (**attribute_value attributes) { () -> void } -> nil
+    def fe_morphology: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feOffset>`: a filter step that moves the image.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feOffset
-    def fe_offset: (?content content, **attribute_value attributes) -> nil
-                  | (**attribute_value attributes) { () -> void } -> nil
+    def fe_offset: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<fePointLight>`: a point light source, for a lighting filter.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/fePointLight
-    def fe_point_light: (?content content, **attribute_value attributes) -> nil
-                       | (**attribute_value attributes) { () -> void } -> nil
+    def fe_point_light: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feSpecularLighting>`: a filter step that lights the image by its alpha channel, with highlights.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feSpecularLighting
-    def fe_specular_lighting: (?content content, **attribute_value attributes) -> nil
-                             | (**attribute_value attributes) { () -> void } -> nil
+    def fe_specular_lighting: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feSpotLight>`: a spotlight, for a lighting filter.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feSpotLight
-    def fe_spot_light: (?content content, **attribute_value attributes) -> nil
-                      | (**attribute_value attributes) { () -> void } -> nil
+    def fe_spot_light: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feTile>`: a filter step that repeats an image over the filter region.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feTile
-    def fe_tile: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def fe_tile: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<feTurbulence>`: a filter step that generates noise.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/feTurbulence
-    def fe_turbulence: (?content content, **attribute_value attributes) -> nil
-                      | (**attribute_value attributes) { () -> void } -> nil
+    def fe_turbulence: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<filter>`: a filter effect made of `fe...` steps, applied through `filter`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/filter
-    def filter: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def filter: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<foreignObject>`: content of another XML namespace, normally HTML.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/foreignObject
-    def foreign_object: (?content content, **attribute_value attributes) -> nil
-                       | (**attribute_value attributes) { () -> void } -> nil
+    def foreign_object: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<g>`: a group of elements that share attributes or a transformation.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/g
-    def g: (?content content, **attribute_value attributes) -> nil
-          | (**attribute_value attributes) { () -> void } -> nil
+    def g: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<image>`: a raster or SVG image inside the drawing.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/image
-    def image: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def image: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<line>`: a straight line: `x1:`, `y1:`, `x2:`, `y2:`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/line
-    def line: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def line: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<linearGradient>`: a linear gradient made of `stop`s.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/linearGradient
-    def linear_gradient: (?content content, **attribute_value attributes) -> nil
-                        | (**attribute_value attributes) { () -> void } -> nil
+    def linear_gradient: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<marker>`: a drawing placed at the vertices of a line or path, such as an arrowhead.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/marker
-    def marker: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def marker: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<mask>`: a mask, applied through `mask`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/mask
-    def mask: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def mask: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<metadata>`: structured metadata about the drawing.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/metadata
-    def metadata: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def metadata: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<mpath>`: the reference of an `animateMotion` to its path.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/mpath
-    def mpath: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def mpath: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<path>`: a shape drawn by the commands in `d:`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/path
-    def path: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def path: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<pattern>`: a tile that fills or strokes other shapes.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/pattern
-    def pattern: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def pattern: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<polygon>`: a closed shape of straight lines through `points:`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/polygon
-    def polygon: (?content content, **attribute_value attributes) -> nil
-                | (**attribute_value attributes) { () -> void } -> nil
+    def polygon: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<polyline>`: an open shape of straight lines through `points:`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/polyline
-    def polyline: (?content content, **attribute_value attributes) -> nil
-                 | (**attribute_value attributes) { () -> void } -> nil
+    def polyline: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<radialGradient>`: a radial gradient made of `stop`s.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/radialGradient
-    def radial_gradient: (?content content, **attribute_value attributes) -> nil
-                        | (**attribute_value attributes) { () -> void } -> nil
+    def radial_gradient: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<rect>`: a rectangle, with rounded corners through `rx:` and `ry:`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/rect
-    def rect: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def rect: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<script>`: a script; the content is escaped like any text.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/script
-    def script: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def script: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<set>`: a value given to an attribute for a period of time.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/set
-    def set: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def set: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<stop>`: a color and its position in a gradient.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/stop
-    def stop: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def stop: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<style>`: CSS for the drawing; the content is escaped like any text.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/style
-    def style: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def style: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<svg>`: a nested drawing with its own coordinate system.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/svg
-    def svg: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { (SVG svg) -> void } -> nil
+    def svg: (?content content, **attribute_value attributes) ?{ (SVG svg) -> void } -> nil
 
     # `<switch>`: the first child whose conditions the browser meets.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/switch
-    def switch: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def switch: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<symbol>`: a reusable drawing, shown through `use`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/symbol
-    def symbol: (?content content, **attribute_value attributes) -> nil
-               | (**attribute_value attributes) { () -> void } -> nil
+    def symbol: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<text>`: text drawn at `x:`, `y:`.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/text
-    def text: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def text: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<textPath>`: text drawn along a path.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/textPath
-    def text_path: (?content content, **attribute_value attributes) -> nil
-                  | (**attribute_value attributes) { () -> void } -> nil
+    def text_path: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<title>`: the accessible name of the parent element, shown as its tooltip.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/title
-    def title: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def title: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<tspan>`: a part of a `text` with its own position or style.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/tspan
-    def tspan: (?content content, **attribute_value attributes) -> nil
-              | (**attribute_value attributes) { () -> void } -> nil
+    def tspan: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<use>`: a copy of the element that `href:` points to.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/use
-    def use: (?content content, **attribute_value attributes) -> nil
-            | (**attribute_value attributes) { () -> void } -> nil
+    def use: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
 
     # `<view>`: a named view of the drawing, reached through a URL fragment.
     # https://developer.mozilla.org/en-US/docs/Web/SVG/Reference/Element/view
-    def view: (?content content, **attribute_value attributes) -> nil
-             | (**attribute_value attributes) { () -> void } -> nil
+    def view: (?content content, **attribute_value attributes) ?{ () -> void } -> nil
   end
 end

@@ -54,8 +54,8 @@ module Ruby2html
 
       # Attributes as they are rendered: nested Hashes expanded (data, aria,
       # ...), except the ones with a meaning of their own.
-      def rendered_attributes
-        attributes.flat_map { |attribute| %w[class style].include?(attribute.name) ? attribute : expand(attribute) }
+      def rendered_attributes(given = attributes)
+        given.flat_map { |attribute| %w[class style].include?(attribute.name) ? attribute : expand(attribute) }
       end
 
       def attribute(name)
@@ -73,6 +73,11 @@ module Ruby2html
         node.block if node.block.is_a?(Prism::BlockNode)
       end
 
+      # Is it given one, as a literal or `&block`? `&nil` is none.
+      def block?
+        !node.block.nil? && !(node.block.is_a?(Prism::BlockArgumentNode) && node.block.expression.is_a?(Prism::NilNode))
+      end
+
       # Are the keywords HTML attributes, as on a tag? For link_to and button_to
       # only after the URL: without one they are the URL's options.
       def html_options?
@@ -80,14 +85,14 @@ module Ruby2html
 
         case name
         when :image_tag then true
-        when :link_to, :button_to then content.size >= (node.block ? 1 : 2)
+        when :link_to, :button_to then content.size >= (block? ? 1 : 2)
         else false
         end
       end
 
       # Only a name, which may have been meant as a variable or method.
       def bare?
-        arguments.empty? && node.block.nil? && node.opening_loc.nil?
+        arguments.empty? && !block? && node.opening_loc.nil?
       end
 
       private

@@ -3,6 +3,7 @@
 require_relative 'render_spec_helper'
 require 'open3'
 require 'rbconfig'
+require 'tmpdir'
 
 begin
   require 'rbs'
@@ -152,6 +153,25 @@ RSpec.describe 'RBS signatures' do
           end
           disagreements += singleton.filter_map { |name, signature| disagreement(type_class.method(name), signature) }
           expect(disagreements).to be_empty, disagreements.join("\n")
+        end
+      end
+    end
+
+    # The view has helpers named like tags, and the module included last hides them.
+    it 'has a recipe in llms.txt that types the tags and the Rails helpers of the same name in templates' do
+      recipe = File.read(File.join(root, 'llms.txt'))[/^```rbs\n(.*?)^```/m, 1]
+      Dir.mktmpdir do |dir|
+        File.write(File.join(dir, 'rails.rbs'), "module ActionView\n  class Base\n  end\nend\n")
+        File.write(File.join(dir, 'app.rbs'), recipe)
+        loader = RBS::EnvironmentLoader.new
+        [sig, dir].each { |path| loader.add(path: Pathname(path)) }
+        env = RBS::Environment.from_loader(loader).resolve_type_names
+        view = env.class_decls.keys.find { |name| name.to_s == '::ActionView::Base' }
+        methods = RBS::DefinitionBuilder.new(env:).build_instance(view).methods
+
+        expect(shape_of_signature(methods[:div])[0, 2]).to eq([0, 1])
+        %i[label select textarea].each do |name|
+          expect(methods[name].method_types.map { |type| type.type.required_positionals.size }).to eq([2, 0]), name.to_s
         end
       end
     end

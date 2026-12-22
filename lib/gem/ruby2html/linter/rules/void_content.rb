@@ -10,7 +10,7 @@ module Ruby2html
         def on_tag(call)
           return unless call.void?
 
-          if call.node.block
+          if call.block?
             add(call.location, "<#{call.element}> is a void tag: its block never runs", 'move the block out of it')
           elsif call.content.size == 1 && !call.content.first.is_a?(Prism::NilNode) && !call.content.first.is_a?(Prism::HashNode) && !call.open?
             add(call.content.first, "<#{call.element}> is a void tag: its content is ignored", 'it takes attributes only')

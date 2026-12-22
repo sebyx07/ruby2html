@@ -48,6 +48,9 @@ module Ruby2html
 
       def initialize(code)
         @code = code
+        @looks = {}.compare_by_identity
+        @passes = Hash.new { |hash, control| hash[control] = {} }.compare_by_identity
+        @trying = false
       end
 
       def apply(nodes)
@@ -56,7 +59,7 @@ module Ruby2html
 
       private
         # Decides for +nodes+ between +before+ and +after+. Returns what comes
-        # before whatever follows them.
+        # before whatever follows them. When @trying, it only does that.
         def walk(nodes, before, after)
           ahead = Array.new(nodes.size + 1, after)
           (nodes.size - 1).downto(0) do |index|
@@ -87,13 +90,14 @@ module Ruby2html
           words = text.value.gsub(WHITESPACE, ' ')
           core = words.delete_prefix(' ').delete_suffix(' ')
           if core.empty?
-            text.shown = !words.empty? && between?(before, after) ? ' ' : ''
-            return text.shown.empty? ? before : SPACE
+            shown = !words.empty? && between?(before, after) ? ' ' : ''
+            text.shown = shown unless @trying
+            return shown.empty? ? before : SPACE
           end
 
           leading = words.start_with?(' ') && between?(before, INLINE)
           trailing = words.end_with?(' ') && between?(INLINE, after)
-          text.shown = "#{' ' if leading}#{core}#{' ' if trailing}"
+          text.shown = "#{' ' if leading}#{core}#{' ' if trailing}" unless @trying
           trailing ? SPACE : INLINE
         end
 
@@ -102,16 +106,21 @@ module Ruby2html
         end
 
         def walk_element(element, before, after)
-          keep_all(element.children) if element.preformatted?
-          drop_blank(element.children) if elements_only?(element)
           display = display(element)
           if display == :inline
             before = walk(element.children, before, after)
-            return visible?(element.children) ? before : INLINE
+            return visible?(element) ? before : INLINE
           end
 
-          walk(element.children, EDGE, EDGE) unless element.preformatted?
+          walk_block(element) unless @trying
           SHOWN_AS[display] || before
+        end
+
+        def walk_block(element)
+          return keep_all(element.children) if element.preformatted?
+
+          drop_blank(element.children) if elements_only?(element)
+          walk(element.children, EDGE, EDGE)
         end
 
         def walk_control(control, before, after)
@@ -127,7 +136,16 @@ module Ruby2html
           return walk_branches(control, before, after) | (control.skippable? ? before : 0) unless flow == :loop
 
           again = after | look_at(control.branches.first.last).first
-          before | walk_branches(control, before | walk_branches(control, before, again), again)
+          before | walk_branches(control, before | try_branches(control, before, again), again)
+        end
+
+        # What a pass through a loop leaves before the next one. There are few
+        # different ones, but with loops in loops a great many ways to ask.
+        def try_branches(control, before, after)
+          @passes[control][[before, after]] ||= begin
+            trying, @trying = @trying, true
+            walk_branches(control, before, after).tap { @trying = trying }
+          end
         end
 
         def walk_branches(control, before, after)
@@ -136,13 +154,16 @@ module Ruby2html
 
         # [what a render shows first of the node, whether it may show nothing]
         def look(node)
+          @looks[node] ||= look_into(node)
+        end
+
+        def look_into(node)
           case node
           when Text then blank?(node) ? [0, true] : [INLINE, false]
           when Element
             display = display(node)
-            return shown(display) unless display == :inline && visible?(node.children)
-
-            [look_at(node.children).first, false]
+            shows = look_at(node.children).first if display == :inline
+            shows.nil? || shows.zero? ? shown(display) : [shows, false]
           when Control then look_at_control(node)
           when Code then node.tag.output? ? shown(display_of(@code.display(node.tag))) : [0, true]
           else [0, true]
@@ -176,8 +197,8 @@ module Ruby2html
           flow == :capture ? :hidden : display_of(@code.display(control.branches.first.first))
         end
 
-        def visible?(nodes)
-          look_at(nodes).first != 0
+        def visible?(element)
+          look_at(element.children).first != 0
         end
 
         def blank?(text)
@@ -207,7 +228,7 @@ module Ruby2html
         def elements_only?(element)
           case element.namespace
           when :svg then !SVG_TEXT.include?(element.name.downcase)
-          when :math then !element.name.start_with?('mtext')
+          when :math then !Parser::MATH_TEXT.include?(element.name.downcase) && !element.name.downcase.start_with?('annotation')
           else ELEMENTS_ONLY.include?(element.name)
           end
         end
