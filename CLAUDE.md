@@ -63,7 +63,7 @@ Supported: every maintained CRuby from the gemspec floor up, JRuby, TruffleRuby,
 | Without Rails | `bundle exec rake spec:standalone` (`spec/gem` minus `rails/`; what JRuby, TruffleRuby and the Ruby matrix run) |
 | Lint | `bin/rubocop` · fix: `bundle exec rubocop -a <file>` · `bin/brakeman --no-pager` |
 | Benchmarks | Before/after: `bin/bench-compare [REF] [--only REGEXP]` (working tree against `origin/main`, says what is noise). One side: `bundle exec rake bench`; request level: `bundle exec rspec spec/benchmarks/` |
-| Other engines | `bin/engine jruby\|truffleruby\|alpine [command]`: CI's gem job in docker, checkout read-only |
+| Other engines | `bin/engine jruby\|truffleruby\|alpine [command]`: CI's gem job in docker, on a copy without ignored files |
 | Package | `bundle exec rake smoke`: build, install into a temporary `GEM_HOME`, render without Rails (`bin/gem-smoke`) |
 | Demo app | `bin/dev` (`bin/rails server`): `/`, `/rb_files`, `/form`, `/benchmark/{html,ruby,compruby,slim,phlex}` · `bin/stop` |
 | Console | `bin/console`: IRB with the gem loaded, no Rails |

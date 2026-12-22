@@ -22,7 +22,7 @@ end
 ```
 
 - **Plain Ruby views.** No template language: `if`, `each`, locals and methods are the control flow.
-- **Escaped by default.** Text and attribute values are always escaped; raw HTML only from `html_safe` strings. See [Escaping and security](#escaping-and-security).
+- **Escaped by default.** Text and attribute values are always escaped; raw HTML only from what is marked `html_safe`. See [Escaping and security](#escaping-and-security).
 - **Light.** No runtime dependencies. `require 'ruby2html'` loads only the renderer; Prism, the Rails glue and the optional beautifier load on first use (or at boot in eager-loading production apps).
 - **Fast.** The fixed parts of a `.html.rb` template are rendered once, when it compiles. Benchmarks against ERB, Slim, Phlex and ViewComponent run in CI; see [Performance](#performance) for what they show.
 - **Easy to adopt.** `ruby2html convert` turns your ERB into Ruby, `ruby2html lint` catches mistakes, and `rails g scaffold` can write `.html.rb` views. See [Tools](#tools).
@@ -225,7 +225,7 @@ config.middleware.use Ruby2html::HtmlBeautifierMiddleware
 - **Text content is escaped**: `h1 '<b>'` → `<h1>&lt;b&gt;</h1>`. The five characters `& < > " '` become `&amp; &lt; &gt; &quot; &#39;`.
 - **Attribute values are always escaped**: `div title: %q("><x>)` → `title="&quot;&gt;&lt;x&gt;"`.
 - **Attribute names are validated**: a name with a space, quote, `=`, `<`, `>`, `/` or a control character raises `ArgumentError`.
-- **Raw HTML is opt-in.** Only `html_safe` strings (Rails helpers' `SafeBuffer`, or `'<hr>'.html_safe`) are inserted unescaped, as content or through `plain`. `plain 'text'` escapes. `component(html)` appends its argument raw, always: pass it trusted HTML only, never user input.
+- **Raw HTML is opt-in.** An object is inserted unescaped, as content or through `plain`, in two cases: it answers `html_safe?` with true (Rails helpers' `SafeBuffer`, `'<hr>'.html_safe`, or a class of your own), or its `to_s` returns such a string (Action Text's `post.body`). A plain `String` is always escaped. `component(html)` appends its argument raw, always: pass it trusted HTML only, never user input.
 
 What the gem does not do for you:
 
@@ -272,7 +272,7 @@ How the C extension keeps the cost down:
 
 ## Compatibility
 
-Everything here is a CI job in [`ci.yml`](.github/workflows/ci.yml). All of them run on every code push to `main`. A pull request runs the oldest and the newest CRuby and Rails, the newest JRuby and TruffleRuby, and the C extension row when the change can reach the extension:
+Everything here is a CI job in [`ci.yml`](.github/workflows/ci.yml). All of them run on every code push to `main`. A pull request runs the oldest and the newest CRuby and Rails, the newest JRuby and TruffleRuby, and the C extension with `-Werror`, sanitizers and GC stress; the other platforms (arm64, macOS, Windows, Alpine) when the change can matter there:
 
 | | What CI runs |
 |---|---|

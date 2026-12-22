@@ -73,8 +73,8 @@ A call that can't be proved identical (splats, block arguments, computed names, 
 The generated method body (source starts on the first line):
 
 ```ruby
-__r2h_prev = @__r2h; begin; __r2h_renderer = Ruby2html::Render.allocate; [__r2h_helpers = TemplateHelpers.new(__r2h_renderer, self); ]@__r2h = __r2h_renderer; __r2h_bridge = OutputBridge.open_template(self, __r2h_renderer, capacity); <rewritten source>
-;TemplateHandler.deliver(OutputBridge.template_result(__r2h_bridge, __r2h_renderer), output_buffer)     # or BEGIN/END filename comments when annotate_rendered_view_with_filenames
+__r2h_prev = @__r2h; begin; __r2h_renderer = Ruby2html::Render.allocate; [__r2h_helpers = TemplateHelpers.new(__r2h_renderer, self); ]@__r2h = __r2h_renderer; __r2h_bridge = OutputBridge.open_template(self, __r2h_renderer, capacity); begin; <rewritten source>
+;end; TemplateHandler.deliver(OutputBridge.template_result(__r2h_bridge, __r2h_renderer), output_buffer)     # or BEGIN/END filename comments when annotate_rendered_view_with_filenames
 ensure
 @__r2h = __r2h_prev
 __r2h_bridge&.close

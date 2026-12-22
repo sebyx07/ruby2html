@@ -17,7 +17,7 @@ Only `lib/gem/**/*.{rb,tt}` (and `sig/`, `exe/`) ships in the gem (`ruby2html.ge
 | `ruby2html/source_locations.rb`, `source_locations/middleware.rb`, `rails_components/source_stamp.rb` | Click to source: development only, loaded only when the option is on |
 | `ruby2html/svg.rb` | `Ruby2html::SVG`: the builder `svg { \|s\| }` yields; each method calls `custom_element` |
 | `ruby2html/cli.rb` | `Ruby2html::CLI`, behind `exe/ruby2html`: subcommands, exit codes 0/1/2, quiet on a broken pipe |
-| `ruby2html/converter.rb`, `converter/**` | HTML/ERB to ruby2html: `Source`, `Erb` (tags), `RubyCode` (all tags as one Prism program), `Parser` (tree), `Whitespace`, `Scopes` (variables, `next`), `EndTags`, `Emitter`; `Command` is `ruby2html convert` |
+| `ruby2html/converter.rb`, `converter/**` | HTML/ERB to ruby2html: `Source`, `Erb` (tags), `RubyCode` (all tags as one Prism program), `Parser` (tree), `Whitespace`, `Scopes` (variables, `next`), `EndTags`, `Emitter`; `Command` is `ruby2html convert`, `TargetFile` writes safely |
 | `ruby2html/linter.rb`, `linter/**` | `ruby2html lint`: `Regions` finds the renderer code, `Walker` tracks what becomes of each value, one class per rule in `linter/rules/`; helper names in `linter/names.rb` |
 | `ruby2html/test_helpers.rb` | `Ruby2html::TestHelpers` for users' RSpec and Minitest suites |
 | `generators/**` | Rails generators, found on the load path, never autoloaded; those Rails calls through `template_engine` are `hide!`-den. The demo app does not see them without `RUBYLIB=lib/gem bin/rails g ruby2html:component Card --pretend` |

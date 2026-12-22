@@ -13,7 +13,7 @@ Performance: a compiled `.html.rb` template with the C extension with many tags 
 1. Every HTML5 tag is a method (`div`, `h1`..`h6`, `table`, `output`, `turbo_frame` → `<turbo-frame>`, ...; list: `Ruby2html::Render::HTML5_TAGS`). SVG: `svg(viewBox: '0 0 24 24') { |s| s.path d: 'M12 2', 'stroke-width': 2 }`, snake_case methods (`s.linear_gradient`), attribute names as written. Any other element: `custom_element('sl-button', 'Save', variant: 'primary')` (the name is validated, never escaped). MathML: `math { custom_element('mi', 'x') }`. Also `doctype` and `html_comment(text)`.
 2. Signature `tag(content = nil, **attributes) { block } -> nil`. At most one positional argument (`div 'a', 'b'` raises `ArgumentError`). Tags append to the output; their return value is `nil`.
 3. Content is escaped: `h1 '<b>'` → `<h1>&lt;b&gt;</h1>`. Non-strings use `to_s`: `td 42`, `td :ok`. `nil` renders nothing.
-4. `html_safe` strings (Rails helpers' `SafeBuffer`) are inserted raw, and so are objects whose `to_s` returns one (Action Text). Plain `String`s are always escaped.
+4. Markup goes in raw in two cases: the object answers `html_safe?` with true (Rails helpers' `SafeBuffer`, or a class of your own), or its `to_s` returns such a string (Action Text). A plain `String` is always escaped, and so is everything in an attribute value.
 5. Block = nested content: `div { h1 'A'; p 'B' }`. The content argument is ignored when a block is given.
 6. If the block wrote nothing, its return value is the content when it is a String, Symbol or Numeric: `td { user.name }`. If it wrote anything, the return value is ignored: `div { span 'x'; 'y' }` drops `'y'` (use `plain 'y'`). Arrays/nil/Hashes are ignored, so `ul { items.each { |i| li i } }` is fine.
 7. `plain(text)`: escaped text (raw if `html_safe`). `component(html)`: appends `html.to_s` raw, always (trusted HTML only; never user input).
@@ -76,7 +76,7 @@ class CardComponent < Ruby2html::Component
     div class: 'card' do
       h2 @title
       content                       # block given to render(CardComponent.new(...)) { ... }
-      render BadgeComponent.new     # nested Ruby2html::Component: same buffer, no copy
+      render BadgeComponent.new('New') # nested Ruby2html::Component: same buffer, no copy
       link_to 'More', helpers.root_path
     end
   end
@@ -84,7 +84,7 @@ end
 # render CardComponent.new(title: 'Hi')            (views, controllers, .html.rb)
 ```
 
-Create a new component for every render and never keep one in a constant: the instance holds the page it is writing to, so two requests that share one mix their pages. `helpers` is the view context, inside a ViewComponent too (raises `Ruby2html::Error` without one). `yield` equals `content`, and `yield item` passes `item` to the caller's block. `def render? = @user.admin?` renders nothing when false. `capture`, `content_for`, `provide`, `cache` (`cache_if`, `cache_unless`) work as in templates; call any other helper on `helpers` (`helpers.t('hello')`). A method named like a tag shadows that tag in the component. Without Rails: `CardComponent.new(title: 'Hi').render_in`.
+Create a new component for every render and never keep one in a constant: the instance holds the page it is writing to, so two requests that share one mix their pages. `helpers` is the view context, inside a ViewComponent too (raises `Ruby2html::Error` without one). `yield` equals `content`, and `yield item` passes `item` to the caller's block. `def render? = @user.admin?` renders nothing when false. `capture`, `content_for`, `provide`, `cache` (`cache_if`, `cache_unless`) work as in templates; call any other helper on `helpers` (`helpers.t('hello')`). A method named like a tag shadows that tag in the component. A component that uses no Rails helper also renders without Rails (`render_in`, below).
 
 ViewComponent: `include Ruby2html::ComponentHelper` in the base class, then `def call = html { div { h3 @user.name } }` (or a sidecar `*.html.rb` template). Inside `html { }` `self` is the renderer: component ivars are copied in, component methods must be public, and tag names win over same-named methods/slots, so use `component = self` before `html` and call `component.header`.
 
@@ -109,6 +109,12 @@ require 'ruby2html'
 Ruby2html::Render.new { ul { %w[a b].each { |x| li x } } }.render  # => "<ul><li>a</li><li>b</li></ul>"
 Ruby2html::Render.new(ctx) { h1 page_title }.render                 # ctx's public methods + ivars available
 Ruby2html.escape_html(%q(<'&">))                                     # => "&lt;&#39;&amp;&quot;&gt;"
+
+class BadgeComponent < Ruby2html::Component
+  def initialize(label) = @label = label
+  def view_template = span(@label, class: 'badge')
+end
+BadgeComponent.new('New').render_in                                  # => "<span class=\"badge\">New</span>"
 ```
 
 `render` returns a `SafeBuffer` when ActiveSupport is loaded, else a UTF-8 `String`; one `render` per instance. Tag methods win over context methods of the same name: a context method called `title`, `label` or `header` is unreachable by its bare name inside the block (`h1 title` renders an empty `<title>` and an empty `<h1>`), so give it another name. A nested `Ruby2html::Render.new { }.render` returns its own string.
@@ -119,8 +125,25 @@ Ruby2html.escape_html(%q(<'&">))                                     # => "&lt;&
 - `Render#current_output` / `#current_output=`: the buffer being written (swap to capture). Must be a `String`; a binary or US-ASCII one (`String.new`) is relabelled UTF-8, any other encoding raises `Encoding::CompatibilityError`. `Component#render_in(view_context)`, `#render_into(buffer, view_context, content = nil)`.
 - `ComponentHelper#__ruby2html_renderer__`: active renderer (stored on the object, fiber-safe; no `Thread.current`).
 - Dev only: `config.middleware.use Ruby2html::HtmlBeautifierMiddleware` plus `gem 'htmlbeautifier'`.
-- Types: the gem ships RBS signatures. Steep: `library 'ruby2html'`; for templates add `class ActionView::Base; include Ruby2html::DSL; end` to your signatures and `# @type self: ActionView::Base` to the template. Write attribute names as Symbols (`'x-on:click': 'open'`).
+- Types: the gem ships RBS signatures. Steep: `library 'ruby2html'`. Write attribute names as Symbols (`'x-on:click': 'open'`). Templates: "Types in templates" below.
 - `RUBY2HTML_DISABLE_EXT=1` forces pure Ruby (install and runtime); `RUBY2HTML_NO_SIMD=1` builds scalar escaping.
+
+**Types in templates**
+
+Put `# @type self: ActionView::Base` at the top of the template, and this in your own signatures. The tags hide the view helpers `label`, `select` and `textarea`, which a template calls as `self.label(:post, :title)`, so declare those too:
+
+```rbs
+class ActionView::Base
+  include Ruby2html::DSL
+
+  def label: (untyped object, untyped method, *untyped) ?{ (?) -> untyped } -> String
+           | ...
+  def select: (untyped object, untyped method, *untyped) ?{ (?) -> untyped } -> String
+            | ...
+  def textarea: (untyped object, untyped method, *untyped) -> String
+              | ...
+end
+```
 
 **Tools**
 

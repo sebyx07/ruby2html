@@ -4,7 +4,7 @@
 
 Measured 2026-12-22 on AMD EPYC 7282 16-Core Processor, x86_64 linux, `ruby 4.0.10 (2026-11-19 revision a704b7cd95) +YJIT +PRISM [x86_64-linux]`, commit `3ae960ea3e`, 5.0s per benchmark, benchmark processes run with YJIT. One run on one machine: compare the bars within a chart, not against another machine. The machine's 1-minute load average was 1.1 on 8 CPU threads when the run ended; ± is each benchmark's own standard deviation.
 
-Numbers for the current commit, on x86_64 and arm64: the latest run of the [benchmark workflow](https://github.com/sebyx07/ruby2html/actions/workflows/benchmark.yml).
+Newer numbers, on x86_64 and arm64: the runs of the [benchmark workflow](https://github.com/sebyx07/ruby2html/actions/workflows/benchmark.yml), one for each commit that changes what they measure.
 
 ## The same page as a Rails template
 

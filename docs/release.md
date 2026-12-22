@@ -27,7 +27,8 @@ agent never opens one.
 
 - `gh run list --workflow release.yml --limit 1`; `gem list -r ruby2html` shows X.Y.Z; the GitHub release exists.
 - Failed before publishing: fix on `main` and start the workflow by hand (`workflow_dispatch`); it releases whatever version is not tagged and released yet.
-- Failed while or after publishing (one gem or both are out, or the tag or the GitHub release is missing): **Re-run failed jobs** on that run. It skips what is published and does the rest. Not a new run: the jar in the `-java` gem is not reproducible, so a new build has another checksum, and the workflow stops at a published gem that is not the one it built.
+- Failed while or after publishing (one gem or both are out, or the tag or the GitHub release is missing or a draft): **Re-run failed jobs** on that run. It skips what is published and does the rest. It has the published files: the `-java` gem as an artifact of the run (kept 90 days), and the C-extension gem because two builds of one commit are the same file (RubyGems writes a fixed date into it). Not a new run: the jar in the `-java` gem is not reproducible, so a new build has another checksum, and the workflow stops at a published gem that is not the one it built.
+- Stopped because the tag is on another commit: nobody but this workflow makes `v*` tags, so look at that commit first. If its run published a gem, re-run the failed jobs of that run. If RubyGems does not have the version, the tag is a mistake: the owner deletes it and re-runs the job.
 - Never reuse or bump past a published version to "fix" it. `gem yank` only by the owner.
 
 ## One-time setup (owner)

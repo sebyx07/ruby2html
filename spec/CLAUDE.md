@@ -19,7 +19,7 @@
 | `ci/plan_spec.rb`, `ci/release_spec.rb` | Guard specs: what `ci.yml` skips and what `CI OK` accepts; what a second run of `release.yml` publishes. They run the workflow steps as written (need `jq`) | No |
 | `ci/changelog_spec.rb`, `ci/bench_charts_spec.rb`, `ci/site_spec.rb` | Guard specs: the changelog index and pages, the README's generated benchmark block, the playground build | No |
 | `ci/gc_stress.rb` | Not a spec file: loaded before the renderer specs, it runs them under GC stress and compaction (CI job `strict-ext`). After an `ext/` edit: `bundle exec rspec -I lib/gem -I lib spec/ci/gc_stress.rb spec/gem/render*_spec.rb` (~15 s) | No |
-| `bin/` | The scripts, run for real with stub commands or in a throwaway project: `bin/check`, `bin/setup`, `bin/engine`, `bin/bench-compare`, `bin/build-ext`, `bin/brakeman`, `rake compile`; the `.ruby-version` single source | No |
+| `bin/` | The scripts, run for real with stub commands or in a throwaway project: `bin/check`, `bin/setup`, `bin/engine`, `bin/bench-compare`, `bin/build-ext`, `bin/stop`, `bin/brakeman`, `rake compile`; the `.ruby-version` single source | No |
 
 ## Rules
 
