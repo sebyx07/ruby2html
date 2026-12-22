@@ -21,6 +21,8 @@ RUBY_FUNC_EXPORTED void Init_ruby2html(void)
 #endif
     r2h_init_escape(native);
     r2h_init_content(native);
+    r2h_init_custom_element(native); /* reads the tag table, as the tag methods do */
+    r2h_init_compiled_tag(native);
 #ifdef HAVE_RB_EXT_RACTOR_SAFE
     rb_ext_ractor_safe(false);
 #endif

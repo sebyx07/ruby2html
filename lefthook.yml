@@ -8,7 +8,7 @@ pre-commit:
   parallel: true
   commands:
     rubocop:
-      glob: '{*.rb,*.rake,*.gemspec,Gemfile,Rakefile,*.gemfile}'
+      glob: '{*.rb,*.rake,*.gemspec,Gemfile,Rakefile,*.gemfile,exe/*}'
       run: bundle exec rubocop --force-exclusion --autocorrect {staged_files}
       skip:
         - merge

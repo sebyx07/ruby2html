@@ -29,7 +29,7 @@ what a defect is here.
    unless a migration or schema file appears under `db/`. Then: an index that duplicates another
    or is the leading prefix of another non-unique one. A unique or foreign-key index earns its
    keep; do not file it.
-5. **Documentation drift.** In `README.md`, `llms.txt`, `CHANGELOG.md` `## [Unreleased]`,
+5. **Documentation drift.** In `README.md`, `llms.txt`, `docs/changelog/unreleased.md`,
    `CLAUDE.md`, the nested `CLAUDE.md` files and `docs/`: a path that no longer exists, a command
    naming a script or rake task the repository does not define, a method, option or environment
    variable the code no longer has, a hardcoded version list or benchmark number (the CI matrix

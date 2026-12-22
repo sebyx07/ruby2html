@@ -6,19 +6,33 @@
 # Rails, so packaging works without a database or the demo app's gems loading.
 # Any other task (db:*, assets:*, test, ...) loads the Rails tasks as usual.
 # Set RUBY2HTML_RAILS_TASKS=1 to force loading the Rails tasks. With
-# BUNDLE_GEMFILE=gemfiles/standalone.gemfile (no Rails) they are never loaded.
+# BUNDLE_GEMFILE=gemfiles/standalone.gemfile (no Rails, spec:standalone selects it) they are
+# never loaded.
 #
 #   rake                  # quick check: compile + spec:gem
 #   rake spec:standalone  # gem specs without Rails (runs on JRuby/TruffleRuby too)
 
+require 'digest'
 require 'rake/clean'
+require 'rbconfig'
 
 GEM_TASK = /\A(default|compile(:.*)?|clean|clobber|spec(:gem|:standalone)?|bench|smoke|build(:.*)?|install(:.*)?|release(:.*)?|audit(:.*)?)\z/
 
 requested = Rake.application.top_level_tasks.map { |t| t.split('[').first }
 listing = Rake.application.options.show_tasks || Rake.application.options.show_prereqs # rake -T / -D / -W / -P
 rails_tasks = ENV['RUBY2HTML_RAILS_TASKS'] == '1' || listing || !requested.all? { |t| t.match?(GEM_TASK) }
-rails_tasks = false if File.basename(ENV['BUNDLE_GEMFILE'].to_s) == 'standalone.gemfile'
+standalone = File.basename(ENV['BUNDLE_GEMFILE'].to_s) == 'standalone.gemfile'
+rails_tasks = false if standalone
+
+# These specs load Rails when it is in the bundle, so in any other bundle rake starts again in the one without.
+if requested.include?('spec:standalone') && !standalone
+  require 'bundler'
+  Bundler.with_unbundled_env do
+    ENV['BUNDLE_GEMFILE'] = File.expand_path('gemfiles/standalone.gemfile', __dir__)
+    system('bundle check', out: File::NULL) || system('bundle install', exception: true)
+    exec('bundle', 'exec', 'rake', *ARGV)
+  end
+end
 
 if rails_tasks
   require_relative 'config/application'
@@ -53,7 +67,19 @@ elsif RUBY_ENGINE == 'truffleruby'
   # ExtensionTask would still expect a .so and fail, so don't define it.
   desc 'No-op on TruffleRuby (the pure-Ruby implementation is faster than the C extension)'
   task(:compile) { puts 'TruffleRuby: skipping the C extension, using the pure-Ruby implementation' }
+elsif ENV['RUBY2HTML_DISABLE_EXT'] == '1'
+  # extconf.rb answers this with a Makefile that builds nothing, which ExtensionTask cannot install.
+  desc 'No-op with RUBY2HTML_DISABLE_EXT=1'
+  task(:compile) { puts 'RUBY2HTML_DISABLE_EXT=1: skipping the C extension' }
 else
+  # rake-compiler keys its build tree by platform and Ruby version only and never configures an
+  # existing tree again. Objects built for another installation of the same version (rbenv, then
+  # mise) would be linked against the wrong libruby, and a new source file or RUBY2HTML_NO_SIMD=1
+  # would not reach the Makefile. Everything the Makefile was generated from is in this key.
+  build_key = Digest::SHA256.hexdigest(
+    [RbConfig::CONFIG.sort, RUBY_REVISION, ENV['RUBY2HTML_NO_SIMD'], Dir['ext/ruby2html/*.{c,h}'].sort].inspect
+  )[0, 12]
+
   begin
     require 'rake/extensiontask'
     Rake::ExtensionTask.new('ruby2html') do |ext|
@@ -61,7 +87,17 @@ else
       ext.ext_dir = 'ext/ruby2html'
       # Build in tmp/ext, not tmp/: `rake clobber` removes the tmp dir, and tmp/ holds the demo
       # app's tracked .keep files.
-      ext.tmp_dir = 'tmp/ext'
+      ext.tmp_dir = "tmp/ext/#{build_key}"
+    end
+    CLOBBER.include('tmp/ext')
+
+    # When the extension does not load, render.rb warns and falls back to pure Ruby: specs and
+    # benchmarks would grade the fallback. So a build that does not load is a failed build.
+    task :compile do
+      check = "require './lib/ruby2html/ruby2html'; Ruby2html::Native"
+      sh({ 'RUBYOPT' => nil }, FileUtils::RUBY, '--disable-gems', '-e', check, verbose: false) do |ok, _status|
+        abort 'rake compile: the C extension was built but does not load' unless ok
+      end
     end
   rescue LoadError
     desc 'Compile the C extension (requires rake-compiler)'

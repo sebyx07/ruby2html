@@ -241,6 +241,43 @@ RenderSpecHelper.describe_each 'Ruby2html::Render' do
     end
   end
 
+  describe '#render with arguments' do
+    let(:card) do
+      Class.new(Ruby2html::Component) do
+        def initialize(title) = @title = title
+        def view_template = div(class: 'card') { b @title; content }
+      end
+    end
+
+    it 'renders a component without a view' do
+      card = self.card
+      html = render_html do
+        p 'before'
+        section { render card.new('T & t') }
+        render(card.new('with')) { i 'in' }
+        render(card.new('text')) { '<' }
+        p 'after'
+      end
+      expect(html).to eq('<p>before</p><section><div class="card"><b>T &amp; t</b></div></section><div class="card"><b>with</b><i>in</i></div>' \
+                         '<div class="card"><b>text</b>&lt;</div><p>after</p>')
+    end
+
+    it 'says that anything else needs a view' do
+      component = card.new('x')
+      [-> { render 'partial' }, -> { render partial: 'x' }, -> { render Object.new }, -> { render('x') { b 'x' } }, -> { render component, locals: {} }].each do |body|
+        expect { render_html(&body) }.to raise_error(Ruby2html::Error, /needs a view/)
+      end
+    end
+
+    it 'leaves everything to the context when there is one' do
+      context = double('context', instance_variables: [])
+      component = card.new('x')
+      allow(context).to receive(:render).with(component).and_return('<by the context>')
+      allow(context).to receive(:render).with(partial: 'x').and_return('<x>')
+      expect(render_html(context) { render component; render partial: 'x' }).to eq('&lt;by the context&gt;&lt;x&gt;')
+    end
+  end
+
   describe 'instance variables' do
     it 'copies the context instance variables, except internal ones' do
       context = Object.new
@@ -249,6 +286,14 @@ RenderSpecHelper.describe_each 'Ruby2html::Render' do
       context.instance_variable_set(:@output_buffer, 'hidden')
       html = render_html(context) { plain "#{@test_var}|#{@_internal}|#{@output_buffer}" }
       expect(html).to eq('Test Value||')
+    end
+
+    it 'copies those whose names only start like internal ones' do
+      names = %w[@root_category @roots @outputs @output_format @context_id @contexts]
+      context = Object.new
+      names.each { |name| context.instance_variable_set(name, name) }
+      html = render_html(context) { plain [@root_category, @roots, @outputs, @output_format, @context_id, @contexts].join(' ') }
+      expect(html).to eq(names.join(' '))
     end
   end
 

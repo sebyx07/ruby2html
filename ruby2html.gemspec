@@ -47,11 +47,14 @@ Gem::Specification.new do |spec|
   # and the locally compiled lib/ruby2html/ruby2html.so must stay out).
   root = __dir__
   spec.files = Dir.chdir(root) do
-    files = Dir.glob(%w[lib/gem/**/*.rb ext/ruby2html/*.{c,h,rb} ext/java/*.java]) +
+    files = Dir.glob(%w[lib/gem/**/*.{rb,tt} sig/**/*.rbs exe/* ext/ruby2html/*.{c,h,rb} ext/java/*.java]) +
             %w[README.md LICENSE CHANGELOG.md].select { |f| File.file?(f) }
     files << jar if RUBY_PLATFORM == 'java' && File.file?(jar) # the prebuilt escaper, shipped in the -java gem
     files
   end.sort
+
+  spec.bindir = 'exe'
+  spec.executables = ['ruby2html']
 
   # lib/gem holds the Ruby code and receives the compiled extension on install.
   # (A checkout's `rake compile` output in lib/ruby2html is found by render.rb

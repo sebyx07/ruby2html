@@ -7,10 +7,19 @@
 #
 #   bin/setup            # everything
 #   bin/setup --skip-db  # gem work only (no Rails database)
+#
+# With mise, everything after the toolchain step runs under the Ruby mise resolves for this
+# checkout, not under the one that happened to start this script.
 
 require 'fileutils'
 
 APP_ROOT = File.expand_path('..', __dir__)
+
+unless (ARGV - ['--skip-db']).empty?
+  help = ARGV.intersect?(%w[-h --help])
+  (help ? $stdout : $stderr).puts 'usage: bin/setup [--skip-db]', '  --skip-db  gem work only: do not prepare the demo app database'
+  exit(help ? 0 : 2)
+end
 
 def step(title)
   puts "\n== #{title} =="
@@ -22,11 +31,19 @@ def system!(*args)
 end
 
 FileUtils.chdir APP_ROOT do
-  step 'Installing the toolchain (mise)' do
-    if system('mise --version', out: File::NULL, err: File::NULL)
-      system!('mise install')
-    else
-      puts 'mise not found: skipped (using the active Ruby)'
+  if ENV.delete('RUBY2HTML_SETUP_TOOLCHAIN') == 'ready'
+    puts "Using #{RUBY_DESCRIPTION} (#{RbConfig.ruby})"
+  else
+    step 'Installing the toolchain (mise)' do
+      if system('mise --version', out: File::NULL, err: File::NULL)
+        system!('mise install')
+        # `mise install` may just have installed the Ruby that is active from now on: gems installed
+        # by this process would land in the old one. `mise exec` puts mise's Ruby first on PATH.
+        $stdout.flush
+        exec({ 'RUBY2HTML_SETUP_TOOLCHAIN' => 'ready' }, 'mise', 'exec', '--', 'ruby', File.join(APP_ROOT, 'bin/setup'), *ARGV)
+      else
+        puts 'mise not found: skipped (using the active Ruby)'
+      end
     end
   end
 

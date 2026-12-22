@@ -7,7 +7,9 @@
 #
 #   >> html { div(class: 'card') { h1 'Hi'; plain 'x < y' } }
 
-$LOAD_PATH.unshift(File.expand_path('../lib/gem', __dir__))
+# lib/ holds the compiled extension. Without it, `require 'ruby2html/ruby2html'` finds that of an
+# installed ruby2html gem first.
+$LOAD_PATH.unshift(File.expand_path('../lib/gem', __dir__), File.expand_path('../lib', __dir__))
 require 'ruby2html'
 require 'irb'
 

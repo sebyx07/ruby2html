@@ -1,0 +1,14 @@
+<h1><%= t('.title') %></h1>
+
+<% if @posts.any? %>
+  <ul class="posts">
+    <% @posts.each do |post| %>
+      <li id="post-<%= post.id %>">
+        <%= link_to post.title, post %>
+        <% if post.draft? %><small>Draft</small><% end %>
+      </li>
+    <% end %>
+  </ul>
+<% else %>
+  <p>No posts yet.</p>
+<% end %>

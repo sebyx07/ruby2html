@@ -40,7 +40,7 @@ If no run is younger than 7 days, start one: `gh workflow run canary.yml`, and r
 
 One pull request per improvement, small and reviewable, titled with what it changes. The body gives
 the evidence: failing canary log, before/after benchmark table, or the spec that failed before.
-User-visible changes get a CHANGELOG `## [Unreleased]` entry. Never bump the version here (the
+User-visible changes get an entry in `docs/changelog/unreleased.md`. Never bump the version here (the
 `release-due` checkup does that); a breaking change escalates to the owner instead of merging.
 
 If nothing is worth changing this month, do nothing: no empty PRs, no churn.

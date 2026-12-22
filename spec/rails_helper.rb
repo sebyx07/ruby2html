@@ -28,7 +28,9 @@ require 'rspec/rails'
 
 # Checks for pending migrations and applies them before tests are run.
 # If you are not using ActiveRecord, you can remove these lines.
-begin
+# One process at a time: bin/check runs several, and in a new checkout each would create the tables.
+File.open(Rails.root.join('tmp/test_schema.lock'), File::RDWR | File::CREAT) do |lock|
+  lock.flock(File::LOCK_EX)
   ActiveRecord::Migration.maintain_test_schema!
 rescue ActiveRecord::PendingMigrationError => e
   abort e.to_s.strip

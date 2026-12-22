@@ -1,6 +1,6 @@
 ---
 name: release
-description: Prepare a ruby2html release PR - bump version, move CHANGELOG Unreleased into a dated section, verify and smoke-test the package, and open a `release: X.Y.Z` PR. Merging that PR publishes (release.yml). Use when the user asks to release, publish, ship or bump the gem version.
+description: Prepare a ruby2html release PR - bump version, move the unreleased notes to the version's changelog page, verify and smoke-test the package, and open a `release: X.Y.Z` PR. Merging that PR publishes (release.yml). Use when the user asks to release, publish, ship or bump the gem version.
 disable-model-invocation: true
 ---
 
@@ -15,20 +15,16 @@ is safe; **merging it is the publish action**.
 ## Steps
 
 1. **Preflight** (stop and report on any failure): clean tree; branch from up-to-date `origin/main`;
-   `## [Unreleased]` non-empty (else draft entries from `git log <last tag>..HEAD` and get approval);
+   `docs/changelog/unreleased.md` has notes (else draft entries from `git log <last tag>..HEAD` and get approval);
    `git tag -l vX.Y.Z` and `gem list -r ruby2html --all` do not contain X.Y.Z. A major needs the
    owner's explicit go-ahead.
-2. **Bump**: `VERSION = 'X.Y.Z'`; CHANGELOG `## [X.Y.Z] - <today>` + empty `## [Unreleased]` + link
-   reference; `bin/changelog-notes X.Y.Z` prints the section.
-3. **Refresh the issue-template versions placeholder** in `.github/ISSUE_TEMPLATE/bug_report.yml`:
-   gem version from `lib/gem/ruby2html/version.rb`, Ruby version from `.ruby-version`, Rails version
-   from `Gemfile.lock`. GitHub issue forms cannot derive the value at fill time, so it is refreshed here.
-4. **Verify**: `bundle exec rake compile`, `CI=1 bundle exec rspec`, `bundle exec rubocop`,
+2. **Prepare**: `bin/prepare-release X.Y.Z 'one line for CHANGELOG.md'` (version, changelog page,
+   index row, issue-template placeholder); then `bin/changelog-notes X.Y.Z` prints the notes.
+3. **Verify**: `bundle exec rake compile`, `CI=1 bundle exec rspec`, `bundle exec rubocop`,
    `bundle exec rake smoke`.
-5. **PR**: branch `release/X.Y.Z`, one commit `release: X.Y.Z`, PR titled `release: X.Y.Z` with the
-   changelog section as the body, containing nothing else apart from the placeholder refresh in
-   step 3. Ask before pushing if the user hasn't asked for the PR.
-6. **Merge** only on green and only when the user (or, for non-major releases, the developerz.ai
+4. **PR**: branch `release/X.Y.Z`, one commit `release: X.Y.Z`, PR titled `release: X.Y.Z` with the
+   changelog page as the body, containing nothing else. Ask before pushing if the user hasn't asked for the PR.
+5. **Merge** only on green and only when the user (or, for non-major releases, the developerz.ai
    maintainer policy) authorizes it. Then watch `gh run list --workflow release.yml --limit 1`.
 
 ## Never

@@ -2,8 +2,12 @@
 # frozen_string_literal: true
 
 # Packaging smoke test: builds the gem (or uses the .gem passed as ARGV[0]),
-# checks its file list, installs it into a throwaway GEM_HOME and renders HTML
-# with plain `ruby` -- no Bundler, no Rails, no repository files on the load path.
+# checks its file list, installs it into a throwaway GEM_HOME, renders HTML with
+# plain `ruby` and runs the `ruby2html` executable -- no Bundler, no Rails, no
+# repository files on the load path.
+#
+# On CRuby (Linux, macOS) it installs a second time without a C compiler and renders with the
+# pure-Ruby renderer.
 #
 #   bin/gem-smoke                    # build from ruby2html.gemspec
 #   bin/gem-smoke pkg/ruby2html.gem  # test an already built gem
@@ -15,6 +19,11 @@ require 'rubygems/package'
 require 'tmpdir'
 
 ROOT = File.expand_path('..', __dir__)
+
+# The gem must also install and render without a C compiler (see extconf.rb). Checked where a PATH
+# can hide the compiler: not when this Ruby names it by its full path.
+WITHOUT_COMPILER = RUBY_ENGINE == 'ruby' && RbConfig::CONFIG['host_os'].match?(/linux|darwin/) &&
+                   !RbConfig::CONFIG['CC'].start_with?('/')
 
 def run!(env, *cmd, chdir:)
   out, status = Open3.capture2e(env, *cmd, chdir: chdir)
@@ -40,9 +49,16 @@ Dir.mktmpdir('ruby2html-smoke') do |tmp|
   files = Gem::Package.new(gem_path).spec.files
   forbidden = files.grep(%r{\.(so|o|bundle|dll)\z|(\A|/)Makefile\z|mkmf\.log\z|\Alib/(assets|tasks|ruby2html)/|\A(tmp|spec|app|config)/})
   abort "Gem ships files it must not:\n  #{forbidden.join("\n  ")}" if forbidden.any?
-  %w[lib/gem/ruby2html.rb lib/gem/ruby2html/render.rb ext/ruby2html/extconf.rb README.md LICENSE CHANGELOG.md].each do |f|
-    abort "Gem is missing #{f}" unless files.include?(f)
+  required = %w[lib/gem/ruby2html.rb lib/gem/ruby2html/render.rb ext/ruby2html/extconf.rb exe/ruby2html README.md LICENSE CHANGELOG.md]
+  # The gemspec globs by extension: a file of a new kind (a template, a signature) would be left
+  # out without a word. Everything in these directories ships, except build output and agent docs.
+  shipped = Dir.glob('{exe,lib/gem,sig}/**/*', base: ROOT).select { |f| File.file?(File.join(ROOT, f)) }
+  shipped.reject! { |f| f.match?(%r{\.(so|bundle|jar)\z|(\A|/)CLAUDE\.md\z}) }
+  { 'type signatures (sig/)' => %r{\Asig/.*\.rbs\z}, 'generator templates' => %r{\Alib/gem/generators/.*\.tt\z} }.each do |what, pattern|
+    abort "Gem has no #{what}" if files.grep(pattern).empty?
   end
+  missing = (required | shipped) - files
+  abort "Gem is missing:\n  #{missing.join("\n  ")}" if missing.any?
   # The -java platform gem must ship the prebuilt Java escaper jar; a jar-less
   # -java gem would silently drop to the slower regex escaper. Compile first.
   if Gem::Package.new(gem_path).spec.platform.to_s == 'java'
@@ -84,5 +100,37 @@ Dir.mktmpdir('ruby2html-smoke') do |tmp|
   pure_out = run!(pure_env, RbConfig.ruby, '-e', script, chdir: tmp)
   puts native_out, pure_out
   abort 'Native and pure-Ruby output differ' unless native_out.lines[0, 2] == pure_out.lines[0, 2]
+
+  # The executable RubyGems installed, for the commands that need nothing but the gem. `convert`
+  # parses HTML with its own code, so a missing file or a hidden dependency shows here.
+  exe = File.join(gem_home, 'bin', 'ruby2html')
+  version = run!(native_env, RbConfig.ruby, exe, 'version', chdir: tmp)
+  abort "`ruby2html version` printed #{version.inspect}" unless version.include?(Gem::Package.new(gem_path).spec.version.to_s)
+  File.write(File.join(tmp, 'page.html'), %(<div class="card"><h1>Tom &amp; Jerry</h1></div>\n))
+  converted = run!(native_env, RbConfig.ruby, exe, 'convert', 'page.html', chdir: tmp)
+  File.write(File.join(tmp, 'page.html.rb'), converted)
+  rendered = run!(native_env, RbConfig.ruby, exe, 'render', 'page.html.rb', chdir: tmp).strip
+  abort "`ruby2html convert` printed:\n#{converted}\nwhich renders #{rendered}" unless rendered == '<div class="card"><h1>Tom &amp; Jerry</h1></div>'
+  puts "== Executable OK: #{version.lines.first.strip}; convert and render round-trip"
+
+  if WITHOUT_COMPILER
+    # A PATH with `make` and a shell only: what a slim container image has. RubyGems runs `make` even
+    # when there is nothing to compile.
+    tools = File.join(tmp, 'tools')
+    FileUtils.mkdir(tools)
+    %w[make sh].each do |tool|
+      path = ENV['PATH'].split(File::PATH_SEPARATOR).map { |dir| File.join(dir, tool) }.find { |file| File.executable?(file) }
+      abort "No `#{tool}` on the PATH" unless path
+      File.write(File.join(tools, tool), "#!/bin/sh\nexec '#{path}' \"$@\"\n", perm: 0o755)
+    end
+    pure_home = File.join(tmp, 'gems-without-compiler')
+    # Not `ruby -S gem`: -S looks for `gem` on the PATH.
+    run!(clean_env.merge('PATH' => tools), RbConfig.ruby, '-rrubygems/gem_runner', '-e', 'Gem::GemRunner.new.run(ARGV)', '--',
+         'install', '--no-document', '--install-dir', pure_home, gem_path, chdir: tmp)
+    run!(native_env.merge('GEM_HOME' => pure_home, 'GEM_PATH' => pure_home, 'EXPECT_NATIVE' => '0'), RbConfig.ruby, '-e', script, chdir: tmp)
+    puts '== Installs without a C compiler and renders with the pure-Ruby renderer'
+  else
+    puts "== Not checked here: an install without a C compiler (#{RUBY_ENGINE}, CC=#{RbConfig::CONFIG['CC'].inspect})"
+  end
   puts "== Standalone smoke test passed on #{RUBY_DESCRIPTION}"
 end

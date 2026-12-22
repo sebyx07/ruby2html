@@ -2,18 +2,18 @@
 
 > Ruby gem that renders HTML from a pure-Ruby block DSL (`div class: 'card' do h2 @title end`). Every HTML5 tag is a method. Text and attribute values are escaped by default. Works standalone, as Rails `.html.rb` templates, inside ERB, in ViewComponent, and as lightweight `Ruby2html::Component` classes. No runtime dependencies.
 
-Install: `gem 'ruby2html'`. Ruby >= 3.1; Rails >= 7.2 for the Rails integration (optional). MIT. Source: https://github.com/sebyx07/ruby2html. Upgrading from 1.x: CHANGELOG "Upgrading to 2.0". Maintained by developerz.ai (AI maintainer agent: triage, review, merges, releases).
+Install: `gem 'ruby2html'`. Ruby >= 3.1; Rails >= 7.2 for the Rails integration (optional). MIT. Source: https://github.com/sebyx07/ruby2html. Upgrading from 1.x: "Upgrading to 2.0" in https://github.com/sebyx07/ruby2html/blob/main/docs/changelog/2.0.0.md. Maintained by developerz.ai (AI maintainer agent: triage, review, merges, releases).
 
-Implementations, all producing the same output: on CRuby the tag methods, attribute serialization and escaping are a C extension (compiled on install; if it can't be built the gem installs anyway and uses the pure-Ruby implementation). JRuby runs the pure-Ruby implementation plus a prebuilt Java escaper, shipped as the `-java` platform gem. TruffleRuby runs the pure-Ruby implementation. CI runs the renderer specs on every CRuby from 3.1, on JRuby and on TruffleRuby; the Rails integration is tested on CRuby with every stable Rails minor from 7.2, and on JRuby with one Rails line.
+Implementations, all producing the same output: on CRuby the tag methods, attribute serialization and escaping are a C extension (compiled on install, which needs `make`; without a C compiler the gem uses the pure-Ruby implementation). JRuby runs the pure-Ruby implementation plus a prebuilt Java escaper, shipped as the `-java` platform gem. TruffleRuby runs the pure-Ruby implementation. CI runs the renderer specs on every CRuby from 3.1, on JRuby and on TruffleRuby; the Rails integration on CRuby and TruffleRuby with every stable Rails minor from 7.2, and on JRuby with those that have an `activerecord-jdbcsqlite3-adapter`.
 
-Performance, as the CI benchmark workflow measures it (every push and pull request that changes measured code; current tables in the latest run of https://github.com/sebyx07/ruby2html/actions/workflows/benchmark.yml): in a full Rails request ruby2html is on par with ERB and Slim, within runner noise, and level with or ahead of Phlex. In a standalone page render it is roughly 10x faster than Phlex and behind Erubi (compiled ERB) by about 1.3x to 1.6x. Do not describe it as faster than ERB. Local run: `bundle exec rake bench`.
+Performance: a compiled `.html.rb` template with the C extension with many tags renders faster than the same page in compiled ERB; a page made of many small partials does not (each `.html.rb` partial costs about 2 µs more than an ERB one), and the pure-Ruby renderer is slower than ERB. As the CI benchmark workflow measures it (every push and pull request that changes measured code; current tables in the latest run of https://github.com/sebyx07/ruby2html/actions/workflows/benchmark.yml): in a full Rails request ruby2html is on par with ERB and Slim, within runner noise, and level with or ahead of Phlex. A standalone `Render` block is more than 10x faster than Phlex and about level with Erubi (compiled ERB), up to 1.2x behind it with YJIT. Do not describe the gem as faster than ERB without saying which of these you mean. Local run: `bundle exec rake bench`.
 
 **DSL rules**
 
-1. Every HTML5 tag is a method (`div`, `h1`..`h6`, `table`, `output`, `turbo_frame` → `<turbo-frame>`, ...; list: `Ruby2html::Render::HTML5_TAGS`). No SVG/MathML elements and no generic `tag(name)`: insert such markup with `plain trusted_svg.html_safe`.
+1. Every HTML5 tag is a method (`div`, `h1`..`h6`, `table`, `output`, `turbo_frame` → `<turbo-frame>`, ...; list: `Ruby2html::Render::HTML5_TAGS`). SVG: `svg(viewBox: '0 0 24 24') { |s| s.path d: 'M12 2', 'stroke-width': 2 }`, snake_case methods (`s.linear_gradient`), attribute names as written. Any other element: `custom_element('sl-button', 'Save', variant: 'primary')` (the name is validated, never escaped). MathML: `math { custom_element('mi', 'x') }`. Also `doctype` and `html_comment(text)`.
 2. Signature `tag(content = nil, **attributes) { block } -> nil`. At most one positional argument (`div 'a', 'b'` raises `ArgumentError`). Tags append to the output; their return value is `nil`.
 3. Content is escaped: `h1 '<b>'` → `<h1>&lt;b&gt;</h1>`. Non-strings use `to_s`: `td 42`, `td :ok`. `nil` renders nothing.
-4. `html_safe` strings (Rails helpers' `SafeBuffer`) are inserted raw. Plain `String`s are always escaped.
+4. Markup goes in raw in two cases: the object answers `html_safe?` with true (Rails helpers' `SafeBuffer`, or a class of your own), or its `to_s` returns such a string (Action Text). A plain `String` is always escaped, and so is everything in an attribute value.
 5. Block = nested content: `div { h1 'A'; p 'B' }`. The content argument is ignored when a block is given.
 6. If the block wrote nothing, its return value is the content when it is a String, Symbol or Numeric: `td { user.name }`. If it wrote anything, the return value is ignored: `div { span 'x'; 'y' }` drops `'y'` (use `plain 'y'`). Arrays/nil/Hashes are ignored, so `ul { items.each { |i| li i } }` is fine.
 7. `plain(text)`: escaped text (raw if `html_safe`). `component(html)`: appends `html.to_s` raw, always (trusted HTML only; never user input).
@@ -28,12 +28,14 @@ Performance, as the CI benchmark workflow measures it (every push and pull reque
 | `div data: { user_id: 1, turbo: false }` | `data-user-id="1" data-turbo="false"` (nested Hash expanded, `_` → `-`) |
 | `div aria: { hidden: true }`, `'aria-label': 'Close'` | `aria-hidden="true"`, `aria-label="Close"` |
 | `div class: ['btn', active && 'active', nil]` | `class="btn active"` |
+| `div class: ['btn', { active: on }]`, `class: { active: on }` | `class="btn active"` (keys whose value is truthy) |
+| `div style: { color: 'red', font_size: '12px' }` | `style="color: red; font-size: 12px"` (`nil`/`false` skipped) |
 | `input disabled: true, checked: false` | `<input disabled />` (`true` bare, `false`/`nil` omitted) |
 | `div title: %q("><x>)` | `title="&quot;&gt;&lt;x&gt;"` (values always escaped) |
 | `div aria_label: 'x'` | `aria_label="x"` (top-level keys are not dasherized) |
 | `div 'x y': 1` | raises `ArgumentError` (space, quotes, `= < > /`, control chars) |
 
-`data-*`, `aria-*`, `draggable`, `spellcheck`, `contenteditable` keep literal `"true"`/`"false"`. Don't pass user-controlled attribute *names* (`div(**params)`), and validate URLs (`javascript:`) yourself.
+`data-*`, `aria-*`, `draggable`, `spellcheck`, `contenteditable` keep literal `"true"`/`"false"`. Don't pass user-controlled attribute *names* (`div(**params)`), and validate URLs (`javascript:`) yourself. Browsers decode entities in a `script` inside `svg`, so escaping does not protect there: never put user data into one, use a `data-*` attribute and read it from the script. `style:` values are HTML-escaped, not CSS-escaped: check user input against a list. Write attributes literally where you can (`class: 'card'`): in a template literal parts cost nothing per render, and `**attrs` turns that off for its tag.
 
 **Rails view (`app/views/posts/index.html.rb`)**
 
@@ -54,8 +56,11 @@ div class: 'posts' do
 end
 ```
 
-- The template runs in the view (`self` = view: ivars, locals, helpers, routes). Write `div`, never `self.div`.
-- Write themselves: `link_to`, `button_to`, `image_tag`, `form_with`, `render`, `capture`/`content_for`/`provide` (blocks of tags are captured; `render(X.new) { ... }` puts the block inside X — ViewComponent, partial layout or `Ruby2html::Component` — and a String the block only returns is escaped content). Any other helper only returns a value: wrap it (`p t('.x')`, `plain content_tag(:em, 'e')`). A bare `t('.x')` line outputs nothing.
+- The template runs in the view (`self` = view: ivars, locals, helpers, routes). Write `div` for the tag; `self.label(:post, :title)` calls the view's own method of that name and returns its value (`plain self.label(:post, :title)`).
+- Write themselves: `link_to`, `button_to`, `image_tag`, `form_with`, `render`, `cache`, `concat` (`render(X.new) { ... }` puts the block inside X — ViewComponent, partial layout or `Ruby2html::Component` — and a String the block only returns is escaped content). `content_for(:x) { ... }` and `provide` store. Any other helper only returns a value: wrap it (`p t('.x')`, `plain content_tag(:em, 'e')`). A bare `t('.x')` line outputs nothing. `Ruby2html.register_output_helper(:turbo_frame_tag)` in an initializer adds a helper to the first list; a form builder that such a helper yields (`simple_form_for`) writes its fields itself, as with `form_with`.
+- To get markup as a value, use `capture { ... }`: it sees tags, `concat` and Rails helpers in order. Not `with_output_buffer`, which is private to Rails: tags in its block go to the page, not to the buffer.
+- Every helper that takes a block accepts tags in it: `plain content_tag(:section) { p 'x' }`, `x = capture { b 'y' }`, ViewComponent slots (`c.with_header { b 'h' }`).
+- `cache(key) { ... }` uses the template's digest, not a component class's: put a version in the key when a component inside changes.
 - Partials can be `.html.rb` (strict locals work: `# locals: (title:)` on the first line); layouts can stay ERB/Slim (an `.html.rb` layout writes `plain yield`). Templates are rewritten at compile time with Prism (stdlib in Ruby >= 3.3, else the `prism` gem); without Prism they run on a renderer (1.x mode, public view methods only).
 
 ERB: `include Ruby2html::RailsHelper` in a controller, then `<%= html(self) { ul { @items.each { |i| li i } } } %>`.
@@ -72,7 +77,7 @@ class CardComponent < Ruby2html::Component
     div class: 'card' do
       h2 @title
       content                       # block given to render(CardComponent.new(...)) { ... }
-      render BadgeComponent.new     # nested Ruby2html::Component: same buffer, no copy
+      render BadgeComponent.new('New') # nested Ruby2html::Component: same buffer, no copy
       link_to 'More', helpers.root_path
     end
   end
@@ -80,7 +85,7 @@ end
 # render CardComponent.new(title: 'Hi')            (views, controllers, .html.rb)
 ```
 
-`helpers` is the view context (raises `Ruby2html::Error` outside a render). A method named like a tag shadows that tag in the component.
+Create a new component for every render and never keep one in a constant: the instance holds the page it is writing to, so two requests that share one mix their pages. `helpers` is the view context, inside a ViewComponent too (raises `Ruby2html::Error` without one). `yield` equals `content`, and `yield item` passes `item` to the caller's block. `def render? = @user.admin?` renders nothing when false. `capture`, `content_for`, `provide`, `cache` (`cache_if`, `cache_unless`) work as in templates; call any other helper on `helpers` (`helpers.t('hello')`). A method named like a tag shadows that tag in the component. A component that uses no Rails helper also renders without Rails (`render_in`, below).
 
 ViewComponent: `include Ruby2html::ComponentHelper` in the base class, then `def call = html { div { h3 @user.name } }` (or a sidecar `*.html.rb` template). Inside `html { }` `self` is the renderer: component ivars are copied in, component methods must be public, and tag names win over same-named methods/slots, so use `component = self` before `html` and call `component.header`.
 
@@ -96,6 +101,8 @@ form_with model: @user do |f|
 end
 ```
 
+The builder of `f.collection_check_boxes` / `f.collection_radio_buttons` returns values instead: `f.collection_check_boxes(:tag_ids, tags, :id, :name) { |b| plain b.label { plain b.check_box; plain b.text } }`.
+
 **Without Rails**
 
 ```ruby
@@ -103,6 +110,12 @@ require 'ruby2html'
 Ruby2html::Render.new { ul { %w[a b].each { |x| li x } } }.render  # => "<ul><li>a</li><li>b</li></ul>"
 Ruby2html::Render.new(ctx) { h1 page_title }.render                 # ctx's public methods + ivars available
 Ruby2html.escape_html(%q(<'&">))                                     # => "&lt;&#39;&amp;&quot;&gt;"
+
+class BadgeComponent < Ruby2html::Component
+  def initialize(label) = @label = label
+  def view_template = span(@label, class: 'badge')
+end
+BadgeComponent.new('New').render_in                                  # => "<span class=\"badge\">New</span>"
 ```
 
 `render` returns a `SafeBuffer` when ActiveSupport is loaded, else a UTF-8 `String`; one `render` per instance. Tag methods win over context methods of the same name: a context method called `title`, `label` or `header` is unreachable by its bare name inside the block (`h1 title` renders an empty `<title>` and an empty `<h1>`), so give it another name. A nested `Ruby2html::Render.new { }.render` returns its own string.
@@ -113,7 +126,34 @@ Ruby2html.escape_html(%q(<'&">))                                     # => "&lt;&
 - `Render#current_output` / `#current_output=`: the buffer being written (swap to capture). Must be a `String`; a binary or US-ASCII one (`String.new`) is relabelled UTF-8, any other encoding raises `Encoding::CompatibilityError`. `Component#render_in(view_context)`, `#render_into(buffer, view_context, content = nil)`.
 - `ComponentHelper#__ruby2html_renderer__`: active renderer (stored on the object, fiber-safe; no `Thread.current`).
 - Dev only: `config.middleware.use Ruby2html::HtmlBeautifierMiddleware` plus `gem 'htmlbeautifier'`.
+- Types: the gem ships RBS signatures. Steep: `library 'ruby2html'`. Write attribute names as Symbols (`'x-on:click': 'open'`). Templates: "Types in templates" below.
 - `RUBY2HTML_DISABLE_EXT=1` forces pure Ruby (install and runtime); `RUBY2HTML_NO_SIMD=1` builds scalar escaping.
+
+**Types in templates**
+
+Put `# @type self: ActionView::Base` at the top of the template, and this in your own signatures. The tags hide the view helpers `label`, `select` and `textarea`, which a template calls as `self.label(:post, :title)`, so declare those too:
+
+```rbs
+class ActionView::Base
+  include Ruby2html::DSL
+
+  def label: (untyped object, untyped method, *untyped) ?{ (?) -> untyped } -> String
+           | ...
+  def select: (untyped object, untyped method, *untyped) ?{ (?) -> untyped } -> String
+            | ...
+  def textarea: (untyped object, untyped method, *untyped) -> String
+              | ...
+end
+```
+
+**Tools**
+
+- `bundle exec ruby2html lint` checks `app/` for the pitfalls below; run it after editing templates. `--format text|json|github`, `--only`/`--except rule,rule`, `--output-helper name`, `--fail-level error|warning|info` (default `warning`), `--list-rules`. Exceptions: `# ruby2html:disable unsafe-html -- why` on the line or alone above it, `# ruby2html:disable-file rule`.
+- `ruby2html convert app/views/posts/index.html.erb` prints the ruby2html version; `ruby2html convert app/views --write` writes `x.html.rb` beside each file (`--force` overwrites); `--check` only reports, `--stdout` prints several files. Rails goes on rendering `x.html.erb` while it is there: look through the new file, then remove the old one (`git rm`). What cannot be converted faithfully is reported with its line. Code in a tag keeps the order ERB runs it in when it visibly changes something: an assignment, `x!`, `x.y = z`, `cycle`, or one of Ruby's own methods that change their receiver (`shift`, `<<`, `write`, ...). Every other method counts as only reading, so assign the results of helpers that count or consume to variables above the tag first.
+- Both need Prism for Ruby code (Ruby >= 3.3, or the `prism` gem). `ruby2html render file.rb` prints the HTML of a file without Rails (`--pretty` indents it). Exit codes: 0 fine, 1 offenses or a file that failed, 2 wrong usage or a file that does not exist (nothing was done).
+- `rails g ruby2html:install` makes ruby2html the template engine of `rails g scaffold/controller/mailer/authentication` and adds `ApplicationComponent` (`--agents`: also a pointer to this file in `AGENTS.md`); in an API-only app it applies to mailers, and in an engine add `config.generators.template_engine :ruby2html` to its `engine.rb` instead; `rails g ruby2html:component Admin::Card title body:text` writes a component and its test.
+- Tests: `include Ruby2html::TestHelpers`; `render_component(CardComponent.new(title: 'Hi')) { p 'Body' }` and `render_html { link_to user.name, user }` return the HTML; then `page.assert_selector 'h2', text: 'Hi'` (Capybara) or `rendered.at_css('h2')` (Nokogiri). Stub helpers on `view_context`; in a view test they use the test's own `view`.
+- Click to source, in `config/environments/development.rb`: `config.ruby2html.source_locations = true`. Hold Alt and click an element to open its template line. Editor: `config.ruby2html.editor_url = 'idea://open?file=%{path}&line=%{line}'`, else `RAILS_EDITOR` or `EDITOR` (Rails 8.1+), else VS Code. It writes file names into the page: the app does not boot with it in production, and a development server that others can reach should not use it.
 
 **Pitfalls**
 
@@ -125,6 +165,7 @@ Ruby2html.escape_html(%q(<'&">))                                     # => "&lt;&
 | `div raw_html` (escaped) | `plain sanitize(raw_html)`, or `.html_safe` if trusted |
 | `button 'X', aria_label: 'Close'` | `button 'X', aria: { label: 'Close' }` |
 | `div 'a', 'b'` | `div { plain 'a'; plain 'b' }` |
+| `li link_to('Home', '/')`, `div f.label(:name)` in `form_with` (the link lands before the `<li>`) | `li { link_to 'Home', '/' }`, `div { f.label :name }` |
 | `self.div` in a template | `div` |
 | `component user_input` | `plain user_input` |
 | `script 'if (a < b) {}'` (escaped: `&lt;`) | `plain javascript_tag('if (a < b) {}')` |
@@ -136,7 +177,7 @@ Ruby2html.escape_html(%q(<'&">))                                     # => "&lt;&
 
 - [README](https://github.com/sebyx07/ruby2html/blob/main/README.md): install, quick start for each integration, escaping and security, performance, compatibility
 - [Architecture](https://github.com/sebyx07/ruby2html/blob/main/docs/architecture.md): how tags, attributes, escaping, the template handler and components work internally
-- [CHANGELOG](https://github.com/sebyx07/ruby2html/blob/main/CHANGELOG.md): release notes, and "Upgrading to 2.0" for 1.x apps
+- [CHANGELOG](https://github.com/sebyx07/ruby2html/blob/main/CHANGELOG.md): index of the release notes in `docs/changelog/`
 - [Security policy](https://github.com/sebyx07/ruby2html/blob/main/SECURITY.md): how to report a vulnerability, what is in scope
 
 ## Optional

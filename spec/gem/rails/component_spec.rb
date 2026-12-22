@@ -123,4 +123,74 @@ RSpec.describe Ruby2html::Component do
     fibers.each(&:resume)
     expect(fibers.reverse.map(&:resume)).to eq(['<h1>b</h1><p>b</p>', '<h1>a</h1><p>a</p>'])
   end
+
+  it 'has capture, content_for and provide as methods' do
+    stub_const('PageComponent', Class.new(described_class) do
+      def view_template
+        content_for(:side) { b 'side' }
+        provide :title, '<T>'
+        captured = capture { i 'x' }
+        div { plain captured }
+        p content_for(:title)
+      end
+    end)
+    expect(view.render(PageComponent.new)).to eq('<div><i>x</i></div><p>&lt;T&gt;</p>')
+    expect(view.content_for(:side)).to eq('<b>side</b>')
+  end
+
+  it 'yields to the block given from ERB, with arguments too' do
+    stub_const('ListComponent', Class.new(described_class) do
+      def view_template = ul { block_given? ? %w[a b].each { |item| li { yield item } } : li('none') }
+    end)
+    erb = '<%= render(ListComponent.new) do |item| %><b><%= item %></b><% end %><%= render ListComponent.new %>'
+    expect(ApplicationController.render(inline: erb)).to eq('<ul><li><b>a</b></li><li><b>b</b></li></ul><ul><li>none</li></ul>')
+  end
+
+  it 'gets what helpers with a block, concat and forms write in its content into the String it writes to' do
+    stub_const('BoxComponent', Class.new(described_class) do
+      def view_template
+        page, self.current_output = current_output, +''
+        content
+        text, self.current_output = current_output, page
+        section { component text }
+      end
+    end)
+    stub_const('OuterComponent', Class.new(described_class) do
+      def view_template = render(BoxComponent.new) { plain helpers.content_tag(:p) { b 1 }; helpers.concat 'c'; form_with(url: '/') { |f| p { f.label :q } } }
+    end)
+    box = %r{<section><p><b>1</b></p>c<form[^>]*><p><label for="q">Q</label></p></form></section>}
+    expect(view.render(OuterComponent.new)).to match(/\A#{box}\z/)
+    expect(render_source('i 0; render(OuterComponent.new); i 9')).to match(%r{\A<i>0</i>#{box}<i>9</i>\z})
+    block = "{ plain content_tag(:p) { b 1 }; concat 'c'; form_with(url: '/') { |f| p { f.label :q } } }"
+    expect(render_source("i 0; render(BoxComponent.new) #{block}; plain content_tag(:i) { u 9 }")).to match(%r{\A<i>0</i>#{box}<i><u>9</u></i>\z})
+    # With its own tags in between, also from ERB.
+    mixed = '<section><b>1</b><p><i>2</i><b>3</b></p><b>4</b></section>'
+    expect(render_source('render(BoxComponent.new) { |box| box.b 1; plain content_tag(:p) { i 2; box.b 3 }; box.b 4 }')).to eq(mixed)
+    expect(view.render(inline: '<%= render(BoxComponent.new) do |box| %><% box.b 1 %><p><i>2</i><% box.b 3 %></p><% box.b 4 %><% end %>')).to eq(mixed)
+    # Code of three templates: the block is the page's, the content the partial's.
+    tags = { 'spec/show.html.rb' => "render 'spec/part', body: -> { u 'x' }", 'spec/_part.html.erb' => '<%= render(BoxComponent.new) do %>[<%= capture(&body) %><%= content_tag(:i, &body) %>]<% end %>' }
+    expect(render_template(tags)).to eq('<section>[<u>x</u><i><u>x</u></i>]</section>')
+    page = { 'spec/show.html.rb' => "i 0; render(layout: 'spec/part') #{block}; i 9", 'spec/_part.html.rb' => 'render(BoxComponent.new) { plain yield }' }
+    expect(render_template(page)).to match(%r{\A<i>0</i>#{box}<i>9</i>\z})
+  end
+
+  it 'yields keywords to its block' do
+    stub_const('ItemComponent', Class.new(described_class) { def view_template = ul { yield 1, item: 2 } })
+    expect(render_source('render(ItemComponent.new) { |n, item:| b n; i item }')).to eq('<ul><b>1</b><i>2</i></ul>')
+    # ERB gets them through ActionView's capture, which forwards none before Rails 8.1.
+    if view.method(:capture).parameters.any? { |type, _name| type == :keyrest }
+      expect(view.render(inline: '<%= render(ItemComponent.new) do |n, item:| %><b><%= n %></b><i><%= item %></i><% end %>')).to eq('<ul><b>1</b><i>2</i></ul>')
+    end
+  end
+
+  it 'asks render? with the helpers at hand' do
+    stub_const('GuardedComponent', Class.new(described_class) do
+      def render? = helpers.content_for?(:guard)
+      def view_template = b('x')
+    end)
+    expect(view.render(GuardedComponent.new)).to eq('')
+    view.content_for(:guard, 'y')
+    expect(view.render(GuardedComponent.new)).to eq('<b>x</b>')
+    expect(render_source('div { render GuardedComponent.new }')).to eq('<div></div>')
+  end
 end

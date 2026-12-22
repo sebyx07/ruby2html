@@ -1,9 +1,10 @@
 name: Canary
 
-# Monthly look ahead: Ruby head and Rails edge (rails/rails main). Not part of
-# CI OK, so an upstream break never blocks a pull request. The developerz.ai
-# `improve` checkup (.dz/schedules/improve.md) reads the latest run and fixes what
-# it finds in a pull request, before the next Ruby or Rails release ships it.
+# Monthly look ahead: the development builds of CRuby, JRuby and TruffleRuby, and
+# Rails edge (rails/rails main). Not part of CI OK, so an upstream break never
+# blocks a pull request. The developerz.ai `improve` checkup
+# (.dz/schedules/improve.md) reads the latest run and fixes what it finds in a
+# pull request, before the next release ships it.
 on:
   schedule:
     - cron: '0 4 1 * *' # 04:00 UTC on the 1st, before the improve checkup
@@ -17,9 +18,13 @@ env:
 
 jobs:
   ruby-head:
-    name: Ruby head / gem specs + package
+    name: ${{ matrix.ruby }} / gem specs + package
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        ruby: [ruby-head, jruby-head, truffleruby-head]
     env:
       BUNDLE_GEMFILE: ${{ github.workspace }}/gemfiles/standalone.gemfile
     steps:
@@ -28,7 +33,7 @@ jobs:
           persist-credentials: false
       - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
-          ruby-version: head
+          ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
       - name: Compile + RSpec (spec/gem without Rails)
         run: bundle exec rake spec:standalone

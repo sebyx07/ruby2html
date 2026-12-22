@@ -94,6 +94,8 @@ Desktop.ini
 *.prof
 *.dump
 /bench/results/
+/bench-results.json
+/bench.md
 /profile/
 stackprof-*
 perf.data*

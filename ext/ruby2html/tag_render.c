@@ -9,23 +9,27 @@
  * The tag list itself lives in Ruby (Render::HTML5_TAGS). A C method can't
  * carry data, so define_tag binds each tag to a slot of a fixed pool of
  * one-line trampolines, each of which passes its slot to render_tag.
+ * custom_element renders any other element: same render_tag, with a tag
+ * built on the C stack.
  */
 #include "buffer.h"
 
 #define R2H_MAX_TAGS 200
-#define R2H_MAX_TAG_NAME 32
+#define R2H_MAX_TAG_NAME 64
 
 typedef struct {
-    char open[R2H_MAX_TAG_NAME + 5];  /* "<div>", or "<br />" for void tags, + NUL */
-    char close[R2H_MAX_TAG_NAME + 4]; /* "</div>" + NUL */
     long open_len;
     long name_len; /* "<div" is open[0, name_len + 1) */
     long close_len;
     int is_void;
-    ID method;
+    char open[R2H_MAX_TAG_NAME + 4];  /* "<div>", or "<br />" for void tags */
+    char close[R2H_MAX_TAG_NAME + 3]; /* "</div>" */
 } r2h_tag;
 
 static r2h_tag tags[R2H_MAX_TAGS];
+static ID tag_methods[R2H_MAX_TAGS];
+/* Name length of the void tags, 0 for the others (see is_void_name). */
+static unsigned char void_name_len[R2H_MAX_TAGS];
 static int tag_count;
 
 typedef struct {
@@ -128,28 +132,53 @@ R2H_TWO_HUNDRED(R2H_TRAMPOLINE)
 typedef VALUE (*r2h_tag_fn)(int, VALUE *, VALUE);
 static const r2h_tag_fn trampolines[R2H_MAX_TAGS] = { R2H_TWO_HUNDRED(R2H_TRAMPOLINE_REF) };
 
-/* Tag names are written unescaped, so only allow [a-z0-9-]. */
+/*
+ * Tag names are written unescaped, so a name is an ASCII letter followed by
+ * ASCII letters, digits and dashes. Letters keep their case (SVG's
+ * linearGradient). `name` must be UTF-8 compatible.
+ */
 static void validate_tag_name(VALUE name)
 {
     const char *p = RSTRING_PTR(name);
     const long len = RSTRING_LEN(name);
+    int valid = len > 0 && len <= R2H_MAX_TAG_NAME && ISALPHA(p[0]);
 
-    if (len == 0 || len > R2H_MAX_TAG_NAME) rb_raise(rb_eArgError, "invalid tag name: %+" PRIsVALUE, name);
-    for (long i = 0; i < len; i++) {
-        const char c = p[i];
-        if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-')) {
-            rb_raise(rb_eArgError, "invalid tag name: %+" PRIsVALUE, name);
-        }
-    }
+    for (long i = 1; valid && i < len; i++) valid = ISALNUM(p[i]) || p[i] == '-';
+    if (valid) return;
+
+    /* Labelled UTF-8 like the output, whatever the name's encoding was. */
+    VALUE shown = r2h_utf8_copy(name, 0, len);
+    rb_raise(rb_eArgError, "invalid tag name: %+" PRIsVALUE, shown);
 }
 
-static r2h_tag *slot_for(ID method)
+static void fill_tag(r2h_tag *tag, VALUE name, int is_void)
+{
+    const char *p = RSTRING_PTR(name);
+    const long len = RSTRING_LEN(name);
+    const char *const end = is_void ? " />" : ">";
+    const long end_len = is_void ? 3 : 1;
+
+    tag->is_void = is_void;
+    tag->name_len = len;
+    tag->open_len = 1 + len + end_len;
+    tag->close_len = len + 3;
+    tag->open[0] = '<';
+    memcpy(tag->open + 1, p, (size_t)len);
+    memcpy(tag->open + 1 + len, end, (size_t)end_len);
+    tag->close[0] = '<';
+    tag->close[1] = '/';
+    memcpy(tag->close + 2, p, (size_t)len);
+    tag->close[2 + len] = '>';
+    RB_GC_GUARD(name);
+}
+
+static int slot_for(ID method)
 {
     for (int i = 0; i < tag_count; i++) {
-        if (tags[i].method == method) return &tags[i];
+        if (tag_methods[i] == method) return i;
     }
     if (tag_count == R2H_MAX_TAGS) rb_raise(rb_eRuntimeError, "ruby2html: more than %d tags", R2H_MAX_TAGS);
-    return &tags[tag_count++];
+    return tag_count++;
 }
 
 /* Ruby2html::Native.define_tag(method_name, tag_name, void) */
@@ -159,18 +188,47 @@ static VALUE native_define_tag(VALUE native, VALUE method_name, VALUE tag_name, 
     StringValue(tag_name);
     validate_tag_name(tag_name);
 
-    r2h_tag *tag = slot_for(method);
-    const long len = RSTRING_LEN(tag_name);
-    tag->method = method;
-    tag->is_void = RTEST(is_void);
-    tag->name_len = len;
-    tag->open_len = snprintf(tag->open, sizeof(tag->open), tag->is_void ? "<%.*s />" : "<%.*s>", (int)len,
-                             RSTRING_PTR(tag_name));
-    tag->close_len = snprintf(tag->close, sizeof(tag->close), "</%.*s>", (int)len, RSTRING_PTR(tag_name));
+    const int slot = slot_for(method);
+    fill_tag(&tags[slot], tag_name, RTEST(is_void) ? 1 : 0);
+    tag_methods[slot] = method;
+    void_name_len[slot] = RTEST(is_void) ? (unsigned char)RSTRING_LEN(tag_name) : 0;
 
     /* rb_define_method (not _id): TruffleRuby doesn't implement rb_define_method_id. */
-    rb_define_method(native, rb_id2name(method), trampolines[tag - tags], -1);
+    rb_define_method(native, rb_id2name(method), trampolines[slot], -1);
     return Qnil;
+}
+
+/* Is this a void tag of the table? HTML reads tag names in any case. */
+static int is_void_name(VALUE name)
+{
+    const long len = RSTRING_LEN(name);
+    const unsigned char *const end = void_name_len + tag_count;
+    const unsigned char *p = void_name_len;
+
+    while ((p = memchr(p, (int)len, (size_t)(end - p)))) {
+        if (STRNCASECMP(tags[p - void_name_len].open + 1, RSTRING_PTR(name), (size_t)len) == 0) return 1;
+        p++;
+    }
+    return 0;
+}
+
+/* custom_element(name, content = nil, **attributes) { ... }: a tag by name. */
+static VALUE native_custom_element(int argc, VALUE *argv, VALUE self)
+{
+    const int positional = rb_keyword_given_p() ? argc - 1 : argc;
+    if (positional < 1 || positional > 2) rb_error_arity(positional, 1, 2);
+
+    /* The name is copied, so a block that changes the caller's String can't change the close tag. */
+    VALUE name = r2h_utf8_compatible(r2h_name_to_str(argv[0]));
+    r2h_tag tag;
+    validate_tag_name(name);
+    fill_tag(&tag, name, is_void_name(name));
+    return render_tag(argc - 1, argv + 1, self, &tag);
+}
+
+void r2h_init_custom_element(VALUE native)
+{
+    rb_define_method(native, "custom_element", native_custom_element, -1);
 }
 
 void r2h_init_tags(VALUE native)

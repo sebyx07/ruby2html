@@ -1,35 +1,26 @@
 # frozen_string_literal: true
 
 require_relative 'output_capture'
+require_relative 'output_bridge'
 require_relative 'base_component'
-require_relative 'link_to'
-require_relative 'button_to'
-require_relative 'image_tag'
-require_relative 'form_with'
 
 module Ruby2html
   module RailsComponents
-    # Receiver for the Rails helper calls of a compiled .html.rb template
-    # (see TemplateCompiler). Routes each helper through its RailsComponents
-    # wrapper so the helper's markup lands in the Ruby2html buffer.
+    # Receiver for the calls of a compiled .html.rb template (see
+    # TemplateCompiler) whose markup must land in the Ruby2html buffer. Other
+    # helpers (capture, content_for, cache, concat, ...) are called on the view
+    # itself; OutputBridge makes them see the template's tags.
     class TemplateHelpers
       include OutputCapture
-
-      COMPONENTS = {
-        link_to: LinkTo,
-        button_to: ButtonTo,
-        image_tag: ImageTag,
-        form_with: FormWith
-      }.freeze
 
       def initialize(render, context)
         @render = render
         @context = context
       end
 
-      COMPONENTS.each do |name, component|
+      Render::OUTPUT_HELPERS.each do |name|
         define_method(name) do |*args, **options, &block|
-          component.new(@render, @context, name, *args, **options).render(&block)
+          BaseComponent.new(@render, @context, name, *args, **options).render(&block)
         end
       end
 
@@ -40,31 +31,13 @@ module Ruby2html
       def render(*args, **options, &block)
         first = args.first
         if args.size == 1 && options.empty? && first.is_a?(Ruby2html::Component)
-          first.render_into(@render.current_output, @context, block && first.__r2h_block_content(@render, block))
+          first.render_into(@render.current_output, OutputBridge.helpers(@context), block && first.__r2h_block_content(block, @render))
         else
+          raise Error, 'render needs a view for anything but a Ruby2html::Component: Ruby2html::Render.new(view) { ... }' unless @context
+
           @render.plain(@context.render(*args, **options, &capturing(block)))
         end
         nil
-      end
-
-      # ActionView's capture only sees the view's output buffer, so a block of
-      # Ruby2html tags would be written to the page and capture nothing.
-      # Redirect the renderer's buffer instead (same return rule as Rails).
-      def capture(*args, &block)
-        return @context.capture(*args) unless block
-
-        value = capture_output(*args, &block)
-        value.is_a?(String) ? ERB::Util.html_escape(value) : nil
-      end
-
-      def content_for(name, content = nil, **options, &block)
-        content = capture(&block) if block
-        @context.content_for(name, content, **options)
-      end
-
-      def provide(name, content = nil, &block)
-        content = capture(&block) if block
-        @context.provide(name, content)
       end
 
       # Kept for templates written against the old instance_exec evaluation,

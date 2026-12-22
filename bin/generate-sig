@@ -1,0 +1,285 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Writes sig/ruby2html/tags.rbs: the RBS signature and documentation of every
+# tag method, from the constants the methods themselves are generated from.
+#
+#   bin/generate-sig            # rewrite the file
+#   bin/generate-sig --check    # exit 1 and list the differences when it is stale
+#                               # (spec/gem/signatures_spec.rb runs this)
+#
+# A new tag needs its description below; the rest follows from Render. The other
+# signatures (sig/ruby2html.rbs) are written by hand.
+
+ENV['RUBY2HTML_DISABLE_EXT'] = '1' # only constants are read: no compiled extension needed
+$LOAD_PATH.unshift(File.expand_path('../lib/gem', __dir__))
+require 'ruby2html'
+
+ROOT = File.expand_path('..', __dir__)
+OUTPUT = 'sig/ruby2html/tags.rbs'
+MDN = 'https://developer.mozilla.org/en-US/docs/Web'
+
+# What each element is for, as one line of editor documentation.
+HTML = {
+  'a' => 'a link to a page, a file, an address or a place in this page (`href:`)',
+  'abbr' => 'an abbreviation; `title:` gives the full form',
+  'address' => 'contact information for a person, an organization or the nearest article',
+  'area' => 'a clickable region of an image map (`map`)',
+  'article' => 'a self-contained composition: a post, a product card, a comment',
+  'aside' => 'content only indirectly related to the main content: a sidebar, a callout',
+  'audio' => 'embedded sound, from `src:` or nested `source` elements',
+  'b' => 'text that draws attention without extra importance (see `strong`)',
+  'base' => 'the base URL and default target of every relative URL in the document',
+  'bdi' => 'text whose direction is isolated from its surroundings, such as a user name',
+  'bdo' => 'text with an overridden direction (`dir:`)',
+  'blockquote' => 'a quotation set off as a block; `cite:` is its source URL',
+  'body' => 'the content of the document',
+  'br' => 'a line break inside text',
+  'button' => 'a button; inside a form it submits unless `type: "button"`',
+  'canvas' => 'a bitmap drawn by script',
+  'caption' => 'the title of a table, as its first child',
+  'cite' => 'the title of a cited work',
+  'code' => 'a fragment of computer code',
+  'col' => 'one or more columns of a `colgroup`',
+  'colgroup' => 'a group of table columns',
+  'data' => 'content with its machine-readable form in `value:`',
+  'datalist' => 'the suggested `option`s of an `input` (its `list:`)',
+  'dd' => 'the description of the preceding `dt`',
+  'del' => 'text removed from the document',
+  'details' => 'a disclosure widget: its `summary` stays visible, the rest opens on demand',
+  'dfn' => 'the term being defined by the surrounding sentence',
+  'dialog' => 'a dialog box, modal when opened with `showModal()`',
+  'div' => 'a generic block container with no meaning of its own',
+  'dl' => 'a description list of `dt` terms and `dd` descriptions',
+  'dt' => 'a term in a description list',
+  'em' => 'text with stress emphasis',
+  'embed' => 'external content handled by the browser or a plugin',
+  'fieldset' => 'a group of form controls, named by its `legend`',
+  'figcaption' => 'the caption of the parent `figure`',
+  'figure' => 'self-contained content with an optional caption: an image, a diagram, a listing',
+  'footer' => 'the footer of the nearest section or of the page',
+  'form' => 'controls that submit information to a server',
+  'h1' => 'the top-level heading',
+  'h2' => 'a second-level heading',
+  'h3' => 'a third-level heading',
+  'h4' => 'a fourth-level heading',
+  'h5' => 'a fifth-level heading',
+  'h6' => 'a sixth-level heading',
+  'head' => 'the metadata of the document: title, styles, scripts',
+  'header' => 'introductory content of the nearest section or of the page',
+  'hgroup' => 'a heading together with its subtitle or tagline paragraphs',
+  'hr' => 'a thematic break between paragraphs',
+  'html' => 'the root element of the document; set `lang:`',
+  'i' => 'text in an alternate voice: a term, a thought, a foreign phrase',
+  'iframe' => 'another page embedded in this one',
+  'img' => 'an image; `alt:` is its text alternative',
+  'input' => 'a form control whose kind is chosen by `type:`',
+  'ins' => 'text added to the document',
+  'kbd' => 'user input: keys, voice, a menu choice',
+  'label' => 'the caption of a form control (`for:` its id, or wrap the control)',
+  'legend' => 'the caption of the parent `fieldset`',
+  'li' => 'an item of a `ul`, `ol` or `menu`',
+  'link' => 'a relation to an external resource, most often a stylesheet or an icon',
+  'main' => 'the dominant content of the page, once per page',
+  'map' => 'an image map: named `area`s for an `img`',
+  'mark' => 'text highlighted for its relevance to the reader',
+  'math' => 'a MathML formula; write its elements with `custom_element`',
+  'menu' => 'a list of commands, a semantic alternative to `ul`',
+  'meta' => 'document metadata: charset, viewport, description',
+  'meter' => 'a scalar value within a known range',
+  'nav' => 'a block of navigation links',
+  'noscript' => 'content for browsers that do not run scripts',
+  'object' => 'an external resource, with fallback content inside',
+  'ol' => 'an ordered list of `li`',
+  'optgroup' => 'a labelled group of `option`s in a `select`',
+  'option' => 'a choice in a `select` or `datalist`',
+  'output' => 'the result of a calculation or of a user action',
+  'p' => 'a paragraph',
+  'param' => 'a parameter of an `object` (deprecated)',
+  'picture' => 'alternative `source`s for one `img`',
+  'pre' => 'preformatted text: whitespace is kept',
+  'progress' => 'the completion of a task',
+  'q' => 'a short inline quotation',
+  'rp' => 'parentheses around an `rt` for browsers without ruby support',
+  'rt' => 'the pronunciation in a `ruby` annotation',
+  'ruby' => 'text with small annotations, for East Asian pronunciation',
+  's' => 'text that is no longer accurate or relevant',
+  'samp' => 'sample output of a program',
+  'script' => 'code or data; the content is escaped, so insert trusted code with `plain code.html_safe`',
+  'search' => 'the controls that search or filter the page',
+  'section' => 'a thematic section of the document, normally with a heading',
+  'select' => 'a menu of `option`s',
+  'selectedcontent' => 'a copy of the chosen `option` inside a customizable `select`',
+  'slot' => 'a placeholder in a web component that its user fills with markup',
+  'small' => 'side comments and small print',
+  'source' => 'one media resource for `picture`, `audio` or `video`',
+  'span' => 'a generic inline container with no meaning of its own',
+  'strong' => 'text of strong importance, seriousness or urgency',
+  'style' => 'CSS for the document; the content is escaped like any text',
+  'sub' => 'subscript text',
+  'summary' => 'the visible heading of a `details` element',
+  'sup' => 'superscript text',
+  'svg' => 'inline vector graphics; the block gets a Ruby2html::SVG builder for the SVG elements',
+  'table' => 'tabular data in rows and columns',
+  'tbody' => 'the body rows of a table',
+  'td' => 'a data cell of a table',
+  'template' => 'markup that is not rendered until a script clones it',
+  'textarea' => 'a multi-line text control; the content is its initial value',
+  'tfoot' => 'the summary rows at the foot of a table',
+  'th' => 'a header cell of a table',
+  'thead' => 'the header rows of a table',
+  'time' => 'a date, a time or a duration; `datetime:` is the machine-readable form',
+  'title' => 'the title of the document, shown in the browser tab',
+  'tr' => 'a row of table cells',
+  'track' => 'subtitles or captions for `audio` and `video`',
+  'turbo-frame' => 'a Hotwire Turbo frame: a part of the page that navigates on its own',
+  'turbo-stream' => 'a Hotwire Turbo stream action: append, replace, update or remove a target',
+  'u' => 'text with a non-textual annotation, such as a spelling mistake',
+  'ul' => 'an unordered list of `li`',
+  'var' => 'a variable in a formula or a program',
+  'video' => 'an embedded video, from `src:` or nested `source` elements',
+  'wbr' => 'a place where the browser may break a long word'
+}.freeze
+
+HTML_LINKS = {
+  'math' => "#{MDN}/MathML/Reference/Element/math",
+  'svg' => "#{MDN}/SVG/Reference/Element/svg",
+  'turbo-frame' => 'https://turbo.hotwired.dev/reference/frames',
+  'turbo-stream' => 'https://turbo.hotwired.dev/reference/streams',
+  **(1..6).to_h { |level| ["h#{level}", "#{MDN}/HTML/Reference/Elements/Heading_Elements"] }
+}.freeze
+
+SVG = {
+  'a' => 'a link around other SVG elements',
+  'animate' => 'an animation of one attribute over time',
+  'animateMotion' => 'an animation of an element along a motion path',
+  'animateTransform' => 'an animation of a transformation: translate, scale, rotate, skew',
+  'circle' => 'a circle: `cx:`, `cy:`, `r:`',
+  'clipPath' => 'a clipping path, applied through `clip-path`',
+  'defs' => 'definitions for later use, not drawn where they are written',
+  'desc' => 'a long description of the parent element for assistive technology',
+  'ellipse' => 'an ellipse: `cx:`, `cy:`, `rx:`, `ry:`',
+  'feBlend' => 'a filter step that combines two images with a blend mode',
+  'feColorMatrix' => 'a filter step that transforms colors with a matrix',
+  'feComponentTransfer' => 'a filter step that remaps each color channel',
+  'feComposite' => 'a filter step that combines two images pixel by pixel',
+  'feConvolveMatrix' => 'a filter step that applies a convolution: blur, sharpen, emboss',
+  'feDiffuseLighting' => 'a filter step that lights the image by its alpha channel, diffusely',
+  'feDisplacementMap' => 'a filter step that displaces one image by the pixels of another',
+  'feDistantLight' => 'a light source at infinite distance, for a lighting filter',
+  'feDropShadow' => 'a filter step that adds a drop shadow',
+  'feFlood' => 'a filter step that fills the filter region with one color',
+  'feFuncA' => 'the transfer function of the alpha channel in `feComponentTransfer`',
+  'feFuncB' => 'the transfer function of the blue channel in `feComponentTransfer`',
+  'feFuncG' => 'the transfer function of the green channel in `feComponentTransfer`',
+  'feFuncR' => 'the transfer function of the red channel in `feComponentTransfer`',
+  'feGaussianBlur' => 'a filter step that blurs the image',
+  'feImage' => 'a filter step that loads an external image',
+  'feMerge' => 'a filter step that layers the results of others (`feMergeNode`)',
+  'feMergeNode' => 'one layer of an `feMerge`',
+  'feMorphology' => 'a filter step that thickens or thins the image',
+  'feOffset' => 'a filter step that moves the image',
+  'fePointLight' => 'a point light source, for a lighting filter',
+  'feSpecularLighting' => 'a filter step that lights the image by its alpha channel, with highlights',
+  'feSpotLight' => 'a spotlight, for a lighting filter',
+  'feTile' => 'a filter step that repeats an image over the filter region',
+  'feTurbulence' => 'a filter step that generates noise',
+  'filter' => 'a filter effect made of `fe...` steps, applied through `filter`',
+  'foreignObject' => 'content of another XML namespace, normally HTML',
+  'g' => 'a group of elements that share attributes or a transformation',
+  'image' => 'a raster or SVG image inside the drawing',
+  'line' => 'a straight line: `x1:`, `y1:`, `x2:`, `y2:`',
+  'linearGradient' => 'a linear gradient made of `stop`s',
+  'marker' => 'a drawing placed at the vertices of a line or path, such as an arrowhead',
+  'mask' => 'a mask, applied through `mask`',
+  'metadata' => 'structured metadata about the drawing',
+  'mpath' => 'the reference of an `animateMotion` to its path',
+  'path' => 'a shape drawn by the commands in `d:`',
+  'pattern' => 'a tile that fills or strokes other shapes',
+  'polygon' => 'a closed shape of straight lines through `points:`',
+  'polyline' => 'an open shape of straight lines through `points:`',
+  'radialGradient' => 'a radial gradient made of `stop`s',
+  'rect' => 'a rectangle, with rounded corners through `rx:` and `ry:`',
+  'script' => 'a script; the content is escaped like any text',
+  'set' => 'a value given to an attribute for a period of time',
+  'stop' => 'a color and its position in a gradient',
+  'style' => 'CSS for the drawing; the content is escaped like any text',
+  'svg' => 'a nested drawing with its own coordinate system',
+  'switch' => 'the first child whose conditions the browser meets',
+  'symbol' => 'a reusable drawing, shown through `use`',
+  'text' => 'text drawn at `x:`, `y:`',
+  'textPath' => 'text drawn along a path',
+  'title' => 'the accessible name of the parent element, shown as its tooltip',
+  'tspan' => 'a part of a `text` with its own position or style',
+  'use' => 'a copy of the element that `href:` points to',
+  'view' => 'a named view of the drawing, reached through a URL fragment'
+}.freeze
+
+def documented(table, tag)
+  table.fetch(tag) { abort "bin/generate-sig: no description for <#{tag}>. Add one to bin/generate-sig." }
+end
+
+# One RBS method. A tag may get both content and a block: the block wins.
+def method_sig(name, tag, table, link, void: false, block: '()')
+  arguments = void ? '(**attribute_value attributes)' : "(?content content, **attribute_value attributes) ?{ #{block} -> void }"
+  <<~RBS
+    # `<#{tag}>`: #{documented(table, tag)}.
+    # #{link}
+    def #{name}: #{arguments} -> nil
+  RBS
+end
+
+def html_methods
+  Ruby2html::Render::TAG_METHODS.sort_by(&:last).map do |name, tag|
+    method_sig(name, tag, HTML, HTML_LINKS.fetch(tag, "#{MDN}/HTML/Reference/Elements/#{tag}"),
+               void: Ruby2html::Render::VOID_ELEMENTS.include?(tag), block: tag == 'svg' ? '(SVG svg)' : '()')
+  end
+end
+
+def svg_methods
+  { svg: 'svg', **Ruby2html::SVG::TAG_METHODS }.sort_by(&:last).map do |name, element|
+    method_sig(name, element, SVG, "#{MDN}/SVG/Reference/Element/#{element}", block: element == 'svg' ? '(SVG svg)' : '()')
+  end
+end
+
+def indent(methods, by)
+  methods.join("\n").gsub(/^(?=.)/, ' ' * by)
+end
+
+def generate
+  <<~RBS
+    # Generated by bin/generate-sig from Ruby2html::Render and Ruby2html::SVG. Do not edit.
+    module Ruby2html
+      module DSL
+    #{indent(html_methods, 4).chomp}
+      end
+
+      class SVG
+    #{indent(svg_methods, 4).chomp}
+      end
+    end
+  RBS
+end
+
+# The methods only one side has, else the lines that differ.
+def difference(current, expected)
+  names = [current, expected].map { |text| text.scan(/^ +def (\w+):/).flatten }
+  lines = (names[1] - names[0]).map { |name| "+ def #{name}" } + (names[0] - names[1]).map { |name| "- def #{name}" }
+  lines = (current.lines - expected.lines).map { |l| "- #{l.strip}" } + (expected.lines - current.lines).map { |l| "+ #{l.strip}" } if lines.empty?
+  lines.size > 20 ? [*lines.first(20), "... #{lines.size - 20} more"] : lines
+end
+
+path = File.join(ROOT, OUTPUT)
+expected = generate
+case ARGV
+when []
+  File.write(path, expected)
+  puts "wrote #{OUTPUT}"
+when ['--check']
+  current = File.exist?(path) ? File.read(path) : ''
+  exit if current == expected
+
+  abort "#{OUTPUT} is out of date; run bin/generate-sig:\n  #{difference(current, expected).join("\n  ")}"
+else
+  abort 'Usage: bin/generate-sig [--check]'
+end

@@ -9,10 +9,17 @@
 | `gem/render*_spec.rb` | Renderer, attributes, escaping, hardening, parity | Only inside the demo bundle (see below) |
 | `gem/render_spec_helper.rb` | `RenderSpecHelper.describe_each`: one example group per implementation | - |
 | `gem/rails/` | Template handler, compiler, capture, locals, components, ViewComponent, middleware; helpers in `gem/rails/support/` | Yes |
+| `gem/rails/generators/` | Each generator runs into a temporary directory, then its views are rendered and compared with Rails' ERB views | Yes |
+| `gem/converter*_spec.rb`, `gem/cli_spec.rb` | Converter (with a random round trip) and the command line; ERB against converted in `gem/rails/converter_spec.rb` | Only inside the demo bundle |
+| `gem/linter_spec.rb`, `gem/linter/` | The linter; `»` in a source string marks the expected offense. `linter_spec.rb` also lints the examples of `README.md` and `llms.txt` | Only inside the demo bundle |
+| `gem/signatures_spec.rb`, `sig/examples.rb` | `sig/` against the real classes, and typed examples under RBS runtime checks | Only inside the demo bundle |
 | `features/` | The demo app end to end (Capybara) | Yes |
 | `benchmarks/requests_spec.rb` | Requests per second against ERB, Slim, Phlex (~6 min). **Skipped when `CI` is set** | Yes |
 | `ci/advisory_audit_spec.rb` | Guard spec: the dependency audits in `ci.yml`, the `Rakefile` and `bin/audit-advisories` | No |
-| `bin/` | Guard specs for `bin/setup`, `bin/brakeman` and the `.ruby-version` single source | No |
+| `ci/plan_spec.rb`, `ci/release_spec.rb` | Guard specs: what `ci.yml` skips and what `CI OK` accepts; what a second run of `release.yml` publishes. They run the workflow steps as written (need `jq`) | No |
+| `ci/changelog_spec.rb`, `ci/bench_charts_spec.rb`, `ci/site_spec.rb` | Guard specs: the changelog index and pages, the README's generated benchmark block, the playground build | No |
+| `ci/gc_stress.rb` | Not a spec file: loaded before the renderer specs, it runs them under GC stress and compaction (CI job `strict-ext`). After an `ext/` edit: `bundle exec rspec -I lib/gem -I lib spec/ci/gc_stress.rb spec/gem/render*_spec.rb` (~15 s) | No |
+| `bin/` | The scripts, run for real with stub commands or in a throwaway project: `bin/check`, `bin/setup`, `bin/engine`, `bin/bench-compare`, `bin/build-ext`, `bin/stop`, `bin/brakeman`, `rake compile`; the `.ruby-version` single source | No |
 
 ## Rules
 
@@ -32,7 +39,7 @@
 - the `| CI |` row of the root `CLAUDE.md` (read through the `AGENTS.md` symlink) stops naming `bundle-audit`, `Gemfile.lock` and the matrix gemfiles;
 - `bin/audit-advisories` accepts an advisory outside its reviewed list, or for a version other than the reviewed one.
 
-`bin/setup_spec.rb` runs `bin/setup` with a `PATH` of stub executables: a new command in `bin/setup` needs a stub there.
+`bin/setup_spec.rb` and `bin/check_spec.rb` run their script with stub executables: a new command there needs a stub, a new step of `bin/check` an entry in `full_gate`.
 
 ## Commands
 

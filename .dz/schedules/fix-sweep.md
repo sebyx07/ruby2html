@@ -53,7 +53,7 @@ fail.
   build. Then `RUBY2HTML_DISABLE_EXT=1 bundle exec rspec spec/gem` for the pure-Ruby process.
 - A Rails-side fix also runs `CI=1 bundle exec rspec spec/gem/rails spec/features`.
 - A cost fix carries before and after numbers from `bundle exec rake bench` on one machine.
-- A fix users can see gets a `CHANGELOG.md` `## [Unreleased]` line, and `llms.txt` when DSL
+- A fix users can see gets a line in `docs/changelog/unreleased.md`, and `llms.txt` when DSL
   behaviour changes.
 - Delete what the fix makes dead.
 - `bin/check` must be green before you open the pull request. Exit 75 means the environment is

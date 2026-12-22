@@ -4,463 +4,517 @@
     "arch": "x86_64",
     "os": "linux",
     "yjit": true,
-    "cpu": "AMD Ryzen 7 5700X3D 8-Core Processor",
-    "cpus": 16,
-    "load_1m": 5.39,
-    "sha": "46e6637d424b02c5c7d0e5c8c867aeb5303724b7",
-    "time": "2026-11-28T08:26:10Z",
+    "cpu": "AMD EPYC 7282 16-Core Processor",
+    "cpus": 8,
+    "load_1m": 1.1,
+    "sha": "3ae960ea3e1ff68d82aeec4a0c8d7d8b6a4a16b8",
+    "time": "2026-12-22T01:50:29Z",
     "bench_time": 5.0
   },
   "results": [
     {
       "group": "escape_bench (C ext)",
       "label": "append short clean (10B)",
-      "ips": 288582.3956142846,
-      "ips_sd": 9072.0,
+      "ips": 252660.68075553654,
+      "ips_sd": 3341.0,
       "allocations": 0.02,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (C ext)",
       "label": "escape_html short clean (10B)",
-      "ips": 756207.7424515078,
-      "ips_sd": 19707.0,
+      "ips": 634192.4213637839,
+      "ips_sd": 7618.0,
       "allocations": 0.0,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (C ext)",
       "label": "append short dirty (10B)",
-      "ips": 205834.41805663478,
-      "ips_sd": 4996.0,
+      "ips": 223186.22216446674,
+      "ips_sd": 1898.0,
       "allocations": 0.0,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (C ext)",
       "label": "escape_html short dirty (10B)",
-      "ips": 147652.2554477823,
-      "ips_sd": 2489.0,
+      "ips": 150987.69918388495,
+      "ips_sd": 1356.0,
       "allocations": 100.0,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (C ext)",
       "label": "append medium clean (200B)",
-      "ips": 202316.5962875017,
-      "ips_sd": 3340.0,
+      "ips": 165549.309916121,
+      "ips_sd": 1648.0,
       "allocations": 0.0,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (C ext)",
       "label": "escape_html medium clean (200B)",
-      "ips": 455728.70708356303,
-      "ips_sd": 15429.0,
+      "ips": 346216.3546147077,
+      "ips_sd": 10327.0,
       "allocations": 0.0,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (C ext)",
       "label": "append medium dirty (200B)",
-      "ips": 112325.40576999847,
-      "ips_sd": 1408.0,
+      "ips": 129180.29025991706,
+      "ips_sd": 616.0,
       "allocations": 0.0,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (C ext)",
       "label": "escape_html medium dirty (200B)",
-      "ips": 90115.45149472517,
-      "ips_sd": 1482.0,
+      "ips": 88188.55444756885,
+      "ips_sd": 637.0,
       "allocations": 100.0,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (C ext)",
       "label": "append long clean (10KB)",
-      "ips": 10910.983335643636,
-      "ips_sd": 260.0,
+      "ips": 10553.55727203558,
+      "ips_sd": 44.0,
       "allocations": 0.0,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (C ext)",
       "label": "escape_html long clean (10KB)",
-      "ips": 19925.97589018651,
-      "ips_sd": 614.0,
+      "ips": 14273.296332782269,
+      "ips_sd": 258.0,
       "allocations": 0.0,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (C ext)",
       "label": "append long dirty (10KB)",
-      "ips": 1946.6781297090024,
-      "ips_sd": 27.0,
+      "ips": 3763.4983897148913,
+      "ips_sd": 56.0,
       "allocations": 0.0,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (C ext)",
       "label": "escape_html long dirty (10KB)",
-      "ips": 1908.8798404035615,
-      "ips_sd": 30.0,
+      "ips": 2691.5609888048625,
+      "ips_sd": 57.0,
       "allocations": 100.0,
       "native": true,
-      "peak_rss_kb": 113740
+      "peak_rss_kb": 127760
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "append short clean (10B)",
-      "ips": 178278.31199099342,
-      "ips_sd": 8402.0,
+      "ips": 116423.43043662986,
+      "ips_sd": 543.0,
       "allocations": 0.02,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "escape_html short clean (10B)",
-      "ips": 212480.31552519652,
-      "ips_sd": 7422.0,
+      "ips": 160849.0844029985,
+      "ips_sd": 1397.0,
       "allocations": 0.0,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "append short dirty (10B)",
-      "ips": 87495.60622463068,
-      "ips_sd": 2418.0,
+      "ips": 54213.10776946484,
+      "ips_sd": 393.0,
       "allocations": 100.0,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "escape_html short dirty (10B)",
-      "ips": 104134.49460979643,
-      "ips_sd": 2008.0,
+      "ips": 61763.44357431702,
+      "ips_sd": 387.0,
       "allocations": 100.0,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "append medium clean (200B)",
-      "ips": 62265.1850243824,
-      "ips_sd": 1784.0,
+      "ips": 42087.795830838375,
+      "ips_sd": 360.0,
       "allocations": 0.0,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "escape_html medium clean (200B)",
-      "ips": 67601.76080992832,
-      "ips_sd": 1807.0,
+      "ips": 49464.32586598573,
+      "ips_sd": 790.0,
       "allocations": 0.0,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "append medium dirty (200B)",
-      "ips": 30635.335912520335,
-      "ips_sd": 451.0,
+      "ips": 19464.23855545721,
+      "ips_sd": 85.0,
       "allocations": 200.0,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "escape_html medium dirty (200B)",
-      "ips": 34243.537065361226,
-      "ips_sd": 388.0,
+      "ips": 21059.843011488858,
+      "ips_sd": 361.0,
       "allocations": 200.0,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "append long clean (10KB)",
-      "ips": 1852.5699828787172,
-      "ips_sd": 27.0,
+      "ips": 1460.3588752860103,
+      "ips_sd": 5.0,
       "allocations": 0.0,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "escape_html long clean (10KB)",
-      "ips": 1942.5733448285023,
-      "ips_sd": 23.0,
+      "ips": 1510.8387398185887,
+      "ips_sd": 17.0,
       "allocations": 0.0,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "append long dirty (10KB)",
-      "ips": 1175.6275231824259,
-      "ips_sd": 48.0,
+      "ips": 688.8506337900754,
+      "ips_sd": 14.0,
       "allocations": 200.0,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "escape_bench (pure Ruby)",
       "label": "escape_html long dirty (10KB)",
-      "ips": 1270.0881061590958,
-      "ips_sd": 51.0,
+      "ips": 741.4014605878319,
+      "ips_sd": 16.0,
       "allocations": 200.0,
       "native": false,
-      "peak_rss_kb": 143552
+      "peak_rss_kb": 146648
     },
     {
       "group": "render_bench (C ext)",
       "label": "ruby2html",
-      "ips": 7162.758644357586,
-      "ips_sd": 124.0,
+      "ips": 6046.33659184963,
+      "ips_sd": 63.0,
       "allocations": 419.02,
       "native": true,
-      "peak_rss_kb": 134484
+      "peak_rss_kb": 133244
     },
     {
       "group": "render_bench (C ext)",
       "label": "phlex",
-      "ips": 724.1273900091832,
-      "ips_sd": 8.0,
+      "ips": 444.85078033022114,
+      "ips_sd": 6.0,
       "allocations": 6374.0,
       "native": true,
-      "peak_rss_kb": 134484
+      "peak_rss_kb": 133244
     },
     {
       "group": "render_bench (C ext)",
       "label": "erubi",
-      "ips": 11535.386644291932,
-      "ips_sd": 80.0,
+      "ips": 7198.165982088241,
+      "ips_sd": 130.0,
       "allocations": 713.0,
       "native": true,
-      "peak_rss_kb": 134484
+      "peak_rss_kb": 133244
     },
     {
       "group": "render_bench (pure Ruby)",
       "label": "ruby2html",
-      "ips": 2926.018297175895,
-      "ips_sd": 84.0,
+      "ips": 1959.682250306584,
+      "ips_sd": 13.0,
       "allocations": 1029.02,
       "native": false,
-      "peak_rss_kb": 134960
+      "peak_rss_kb": 134064
     },
     {
       "group": "render_bench (pure Ruby)",
       "label": "phlex",
-      "ips": 717.2065695648935,
-      "ips_sd": 13.0,
+      "ips": 454.0827343199519,
+      "ips_sd": 5.0,
       "allocations": 6374.0,
       "native": false,
-      "peak_rss_kb": 134960
+      "peak_rss_kb": 134064
     },
     {
       "group": "render_bench (pure Ruby)",
       "label": "erubi",
-      "ips": 11267.867267329944,
-      "ips_sd": 206.0,
+      "ips": 7168.4288771896445,
+      "ips_sd": 69.0,
       "allocations": 713.0,
       "native": false,
-      "peak_rss_kb": 134960
+      "peak_rss_kb": 134064
     },
     {
       "group": "tag_bench (C ext)",
       "label": "li(text)",
-      "ips": 199869.76356851563,
-      "ips_sd": 4524.0,
+      "ips": 153339.81515926355,
+      "ips_sd": 3093.0,
       "allocations": 7.02,
       "native": true,
-      "peak_rss_kb": 37276
+      "peak_rss_kb": 41128
     },
     {
       "group": "tag_bench (C ext)",
       "label": "li(dirty text)",
-      "ips": 166196.9332334359,
-      "ips_sd": 4280.0,
+      "ips": 157745.89472010522,
+      "ips_sd": 2085.0,
       "allocations": 7.0,
       "native": true,
-      "peak_rss_kb": 37276
+      "peak_rss_kb": 41128
     },
     {
       "group": "tag_bench (C ext)",
       "label": "br",
-      "ips": 331558.89891630766,
-      "ips_sd": 6191.0,
+      "ips": 246448.5026089496,
+      "ips_sd": 6896.0,
       "allocations": 7.0,
       "native": true,
-      "peak_rss_kb": 37276
+      "peak_rss_kb": 41128
     },
     {
       "group": "tag_bench (C ext)",
       "label": "span(text, class:)",
-      "ips": 38086.545277219295,
-      "ips_sd": 627.0,
+      "ips": 30383.08660901073,
+      "ips_sd": 525.0,
       "allocations": 207.0,
       "native": true,
-      "peak_rss_kb": 37276
+      "peak_rss_kb": 41128
     },
     {
       "group": "tag_bench (C ext)",
       "label": "a(text, href:, class:)",
-      "ips": 25786.854002171247,
-      "ips_sd": 2301.0,
+      "ips": 24221.32915937943,
+      "ips_sd": 343.0,
       "allocations": 207.0,
       "native": true,
-      "peak_rss_kb": 37276
+      "peak_rss_kb": 41128
     },
     {
       "group": "tag_bench (C ext)",
       "label": "div { block }",
-      "ips": 145650.94942794341,
-      "ips_sd": 11197.0,
+      "ips": 103278.59967079952,
+      "ips_sd": 959.0,
       "allocations": 7.0,
       "native": true,
-      "peak_rss_kb": 37276
+      "peak_rss_kb": 41128
     },
     {
       "group": "tag_bench (C ext)",
       "label": "div(class:) { block }",
-      "ips": 33914.059081819396,
-      "ips_sd": 2014.0,
+      "ips": 27774.099922584788,
+      "ips_sd": 205.0,
       "allocations": 207.0,
       "native": true,
-      "peak_rss_kb": 37276
+      "peak_rss_kb": 41128
     },
     {
       "group": "tag_bench (pure Ruby)",
       "label": "li(text)",
-      "ips": 71534.37314096253,
-      "ips_sd": 5973.0,
+      "ips": 52905.5671402474,
+      "ips_sd": 754.0,
       "allocations": 107.02,
       "native": false,
-      "peak_rss_kb": 26412
+      "peak_rss_kb": 26756
     },
     {
       "group": "tag_bench (pure Ruby)",
       "label": "li(dirty text)",
-      "ips": 56598.76890305962,
-      "ips_sd": 1219.0,
+      "ips": 38395.290742071404,
+      "ips_sd": 450.0,
       "allocations": 207.0,
       "native": false,
-      "peak_rss_kb": 26412
+      "peak_rss_kb": 26756
     },
     {
       "group": "tag_bench (pure Ruby)",
       "label": "br",
-      "ips": 109370.50150778852,
-      "ips_sd": 9384.0,
+      "ips": 83285.62408389604,
+      "ips_sd": 728.0,
       "allocations": 107.0,
       "native": false,
-      "peak_rss_kb": 26412
+      "peak_rss_kb": 26756
     },
     {
       "group": "tag_bench (pure Ruby)",
       "label": "span(text, class:)",
-      "ips": 15515.615364812344,
-      "ips_sd": 3316.0,
+      "ips": 13008.151389568327,
+      "ips_sd": 78.0,
       "allocations": 207.0,
       "native": false,
-      "peak_rss_kb": 26412
+      "peak_rss_kb": 26756
     },
     {
       "group": "tag_bench (pure Ruby)",
       "label": "a(text, href:, class:)",
-      "ips": 11642.700757463545,
-      "ips_sd": 777.0,
+      "ips": 8087.183617277815,
+      "ips_sd": 39.0,
       "allocations": 207.0,
       "native": false,
-      "peak_rss_kb": 26412
+      "peak_rss_kb": 26756
     },
     {
       "group": "tag_bench (pure Ruby)",
       "label": "div { block }",
-      "ips": 85178.44408489203,
-      "ips_sd": 1873.0,
+      "ips": 60337.32336297075,
+      "ips_sd": 362.0,
       "allocations": 107.0,
       "native": false,
-      "peak_rss_kb": 26412
+      "peak_rss_kb": 26756
     },
     {
       "group": "tag_bench (pure Ruby)",
       "label": "div(class:) { block }",
-      "ips": 17401.27562619105,
-      "ips_sd": 314.0,
+      "ips": 12103.021022379842,
+      "ips_sd": 166.0,
       "allocations": 207.0,
       "native": false,
-      "peak_rss_kb": 26412
+      "peak_rss_kb": 26756
+    },
+    {
+      "group": "template_bench (C ext)",
+      "label": "html.rb",
+      "ips": 9548.147935996176,
+      "ips_sd": 106.0,
+      "allocations": 215.02,
+      "native": true,
+      "peak_rss_kb": 109304
+    },
+    {
+      "group": "template_bench (C ext)",
+      "label": "erubi",
+      "ips": 5426.829652055089,
+      "ips_sd": 61.0,
+      "allocations": 609.0,
+      "native": true,
+      "peak_rss_kb": 109304
+    },
+    {
+      "group": "template_bench (C ext)",
+      "label": "html.rb, not folded",
+      "ips": 3281.5624994486025,
+      "ips_sd": 42.0,
+      "allocations": 1652.0,
+      "native": true,
+      "peak_rss_kb": 109304
+    },
+    {
+      "group": "template_bench (pure Ruby)",
+      "label": "html.rb",
+      "ips": 3955.3051343419875,
+      "ips_sd": 30.0,
+      "allocations": 1342.02,
+      "native": false,
+      "peak_rss_kb": 99604
+    },
+    {
+      "group": "template_bench (pure Ruby)",
+      "label": "erubi",
+      "ips": 5507.251188554894,
+      "ips_sd": 63.0,
+      "allocations": 609.0,
+      "native": false,
+      "peak_rss_kb": 99604
+    },
+    {
+      "group": "template_bench (pure Ruby)",
+      "label": "html.rb, not folded",
+      "ips": 1129.1038460996572,
+      "ips_sd": 7.0,
+      "allocations": 2258.0,
+      "native": false,
+      "peak_rss_kb": 99604
     },
     {
       "group": "Rails request (C ext)",
       "label": "ERB",
-      "ips": 601.2466337290643,
-      "ips_sd": 39.0,
-      "allocations": 2982.12,
+      "ips": 417.95396146831604,
+      "ips_sd": 31.0,
+      "allocations": 2956.12,
       "native": true,
-      "peak_rss_kb": 225216
+      "peak_rss_kb": 220632
     },
     {
       "group": "Rails request (C ext)",
       "label": "Slim",
-      "ips": 677.1137222715109,
-      "ips_sd": 8.0,
-      "allocations": 4184.1,
+      "ips": 467.45776423244513,
+      "ips_sd": 26.0,
+      "allocations": 4141.1,
       "native": true,
-      "peak_rss_kb": 225216
+      "peak_rss_kb": 220632
     },
     {
       "group": "Rails request (C ext)",
       "label": "Phlex",
-      "ips": 561.2777509106535,
-      "ips_sd": 10.0,
-      "allocations": 5941.1,
+      "ips": 372.64032872165427,
+      "ips_sd": 5.0,
+      "allocations": 5849.1,
       "native": true,
-      "peak_rss_kb": 225216
+      "peak_rss_kb": 220632
     },
     {
       "group": "Rails request (C ext)",
       "label": "ruby2html .html.rb templates",
-      "ips": 633.7971369442037,
-      "ips_sd": 18.0,
-      "allocations": 4685.1,
+      "ips": 466.01143720753436,
+      "ips_sd": 4.0,
+      "allocations": 4154.1,
       "native": true,
-      "peak_rss_kb": 225216
+      "peak_rss_kb": 220632
     },
     {
       "group": "Rails request (C ext)",
       "label": "ViewComponent + ruby2html",
-      "ips": 594.4066885205236,
-      "ips_sd": 10.0,
-      "allocations": 4393.12,
+      "ips": 427.40209406773465,
+      "ips_sd": 7.0,
+      "allocations": 4336.12,
       "native": true,
-      "peak_rss_kb": 225216
+      "peak_rss_kb": 220632
     },
     {
       "group": "Rails request (C ext)",
       "label": "Ruby2html::Component",
-      "ips": 642.7518349822756,
-      "ips_sd": 13.0,
-      "allocations": 4536.1,
+      "ips": 447.9175112179052,
+      "ips_sd": 5.0,
+      "allocations": 4478.1,
       "native": true,
-      "peak_rss_kb": 225216
+      "peak_rss_kb": 220632
     }
   ]
 }

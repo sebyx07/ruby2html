@@ -4,7 +4,7 @@
 # so it resolves on CRuby, JRuby and TruffleRuby alike.
 #
 #   BUNDLE_GEMFILE=gemfiles/standalone.gemfile bundle install
-#   BUNDLE_GEMFILE=gemfiles/standalone.gemfile bundle exec rake spec:standalone
+#   BUNDLE_GEMFILE=gemfiles/standalone.gemfile bundle exec rake spec:standalone   # or just rake spec:standalone
 source 'https://rubygems.org'
 
 gem 'rake', '>= 13.0'
@@ -14,3 +14,6 @@ gem 'rspec', '~> 3.13'
 gem 'activesupport', '>= 7.1'
 gem 'htmlbeautifier', '>= 1.4'
 gem 'benchmark-ips', '~> 2.10'
+# In the standard library from Ruby 3.3. The converter and the linter need it, and say so when it is
+# missing: Ruby 3.1 runs their specs without it, Ruby 3.2 with it.
+gem 'prism' if RUBY_VERSION.start_with?('3.2.')

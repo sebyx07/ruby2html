@@ -1,0 +1,289 @@
+# frozen_string_literal: true
+
+require 'rails_helper'
+require_relative 'support/generator_helper'
+
+# `rails g scaffold` with `template_engine :ruby2html`: the files, then the pages they serve,
+# compared with the ERB views Rails generates from the same arguments.
+RSpec.describe 'ruby2html:scaffold' do
+  include GeneratorHelper
+
+  # Rails' doing, not the views': the first ERB page after the reload has the wrong links too.
+  routes_on_jruby = 'route helpers defined by a reload are stale at first on JRuby'
+
+  describe 'files' do
+    def scaffold(*args, **options)
+      generate('scaffold_controller', *args, '--template-engine=ruby2html', '--no-test-framework', '--no-helper', **options)
+    end
+
+    it 'writes every view as .html.rb and none as ERB' do
+      scaffold('Article', 'title', 'body:text')
+      views = %w[_article _form edit index new show].map { |view| "app/views/articles/#{view}.html.rb" }
+      expect(generated_files).to eq(['app/controllers/articles_controller.rb', *views])
+    end
+
+    it 'writes idiomatic ruby2html' do
+      scaffold('Article', 'title', 'published:boolean')
+      expect(read('app/views/articles/_article.html.rb')).to eq(<<~RUBY)
+        div id: dom_id(article) do
+          div do
+            strong "Title: "
+            plain article.title
+          end
+
+          div do
+            strong "Published: "
+            plain article.published
+          end
+        end
+      RUBY
+      expect(read('app/views/articles/index.html.rb')).to eq(<<~RUBY)
+        content_for :title, "Articles"
+
+        p notice, style: "color: green"
+
+        h1 "Articles"
+
+        div id: "articles" do
+          @articles.each do |article|
+            render article
+            p { link_to "Show this article", article }
+          end
+        end
+
+        link_to "New article", new_article_path
+      RUBY
+    end
+
+    it 'handles a namespace, --model-name and no attributes' do
+      scaffold('Admin::BlogPost', '--model-name=BlogPost')
+      expect(read('app/views/admin/blog_posts/_blog_post.html.rb')).to eq("div id: dom_id(blog_post) do\nend\n")
+      expect(read('app/views/admin/blog_posts/_form.html.rb')).to start_with('form_with(model: [:admin, blog_post]) do |form|')
+      expect(read('app/views/admin/blog_posts/index.html.rb')).to include('link_to "New blog post", new_admin_blog_post_path')
+      expect(read('app/views/admin/blog_posts/show.html.rb')).to include('link_to "Edit this blog post", edit_admin_blog_post_path(@blog_post)')
+    end
+
+    # The model's own partial is _form too then, which Rails' ERB scaffold writes over the form.
+    it 'gives the form of a model called Form a partial of its own' do
+      write('config/routes.rb', "Rails.application.routes.draw do\nend\n")
+      ['Form', 'Admin::Form'].each do |model|
+        views = "app/views/#{model.pluralize.underscore}"
+        scaffold(model.dup, 'title')
+        expect(generated_files.grep(/#{views}/)).to eq(%w[_form _form_fields edit index new show].map { |view| "#{views}/#{view}.html.rb" })
+        expect(read("#{views}/_form.html.rb")).to start_with('div id: dom_id(form) do')
+        scaffold(model.dup, 'title', behavior: :revoke)
+        expect(generated_files.grep(/views/)).to eq([])
+      end
+    end
+
+    it 'writes no views for an API controller' do
+      scaffold('Article', 'title', '--api')
+      expect(generated_files).to eq(['app/controllers/articles_controller.rb'])
+    end
+
+    it 'is undone by rails destroy' do
+      write('config/routes.rb', "Rails.application.routes.draw do\nend\n")
+      scaffold('Article', 'title')
+      scaffold('Article', 'title', behavior: :revoke)
+      expect(generated_files).to eq(['config/routes.rb'])
+    end
+  end
+
+  describe 'attribute types, against the ERB views' do
+    # Stands in for an attachment: a filename and something link_to can resolve (here a String URL).
+    let(:attachment) do
+      Class.new(String) do
+        def filename = File.basename(self)
+        def attached? = !empty?
+      end
+    end
+
+    let(:profile_class) do
+      stub_const('Profile', Class.new do
+        include ActiveModel::Model
+        attr_accessor :id, :name, :bio, :notes, :user_id, :avatar, :images, :born_on, :admin, :balance
+
+        def persisted? = !id.nil?
+        def to_key = id && [id]
+      end)
+    end
+
+    # As ActionText::RichText: not html_safe itself, only what its #to_s returns is.
+    let(:rich_text) { Class.new { def to_s = '<div class="trix-content"><b>rich</b></div>'.html_safe }.new }
+
+    let(:profile) do
+      profile_class.new(id: 7, name: '<b>Ann</b>', bio: "a & b\nc", notes: rich_text, user_id: 3, born_on: Date.new(2020, 1, 2),
+                        avatar: attachment.new('/files/ann.png'), images: %w[/files/1.png /files/2.png].map { |url| attachment.new(url) },
+                        admin: false, balance: BigDecimal('9.5'))
+    end
+
+    # The partial of a scaffold generated by +engine+, rendered in the demo app.
+    def render_partial(engine, name, **locals)
+      into = path(engine)
+      generate("#{engine}:scaffold", 'Profile', 'name', 'bio:text', 'notes:rich_text', 'user:references', 'avatar:attachment',
+               'images:attachments', 'born_on:date', 'admin:boolean', 'balance:decimal{8,2}', 'password:digest', into:)
+      controller = Class.new(ApplicationController) { def self.name = 'ProfilesController' }
+      controller.view_paths = [File.join(into, 'app/views')]
+      normalize_html(controller.render(partial: "profiles/#{name}", locals:))
+    end
+
+    it 'shows each type as the ERB partial does' do
+      html = render_partial('ruby2html', 'profile', profile:)
+      expect(html).to eq(render_partial('erb', 'profile', profile:))
+      expect(html).to include('&lt;b&gt;Ann&lt;/b&gt;', '<div class="trix-content"><b>rich</b></div>', '<a href="/files/ann.png">ann.png</a>',
+                              '<div><a href="/files/2.png">2.png</a></div>', '2020-01-02', 'false', '9.5')
+      expect(html).not_to include('assword')
+    end
+
+    it 'shows no link for a missing attachment' do
+      profile.avatar = attachment.new('')
+      profile.images = []
+      html = render_partial('ruby2html', 'profile', profile:)
+      expect(html).to eq(render_partial('erb', 'profile', profile:))
+      expect(html).not_to include('<a')
+    end
+
+    it 'builds the fields of the ERB form' do
+      skip routes_on_jruby if RUBY_ENGINE == 'jruby'
+
+      write('config/routes.rb', "Rails.application.routes.draw { resources :profiles }\n")
+      add_routes('config/routes.rb')
+      profile = profile_class.new
+      profile.errors.add(:name, "can't be <blank>")
+
+      html, erb = %w[ruby2html erb].map { |engine| render_partial(engine, 'form', profile:) }
+      # Action Text numbers its editors per process.
+      expect(html.gsub(/trix_input_\w+/, 'editor')).to eq(erb.gsub(/trix_input_\w+/, 'editor'))
+      expect(html).to include('1 error prohibited this profile from being saved:', '<li>Name can&#39;t be &lt;blank&gt;</li>',
+                              '<trix-editor', 'enctype="multipart/form-data"', 'name="profile[password_confirmation]"',
+                              'multiple="multiple"', 'name="profile[user_id]"', 'type="date"')
+    end
+  end
+
+  # A tag, part of the DSL, a helper, a block parameter: names the templates use themselves.
+  describe 'a model named like something in the templates' do
+    before do
+      skip routes_on_jruby if RUBY_ENGINE == 'jruby'
+    end
+
+    def render_pages(engine, model)
+      klass = stub_const(model, Class.new do
+        include ActiveModel::Model
+        attr_accessor :id, :title
+
+        def persisted? = !id.nil?
+        def to_key = id && [id]
+        def to_param = id&.to_s
+      end)
+      record = klass.new(id: 5, title: 'T & U')
+      invalid = klass.new.tap { |blank| blank.errors.add(:title, 'is missing') }
+      singular, plural = model.underscore, model.underscore.pluralize
+
+      generate("#{engine}:scaffold", model.dup, 'title', into: path(engine))
+      controller = Class.new(ApplicationController) { define_singleton_method(:name) { "#{model.pluralize}Controller" } }
+      controller.view_paths = [path("#{engine}/app/views")]
+      { index: { plural => [record] }, show: { singular => record }, edit: { singular => record }, new: { singular => invalid } }
+        .to_h { |page, assigns| [page, normalize_html(controller.render("#{plural}/#{page}", assigns:, layout: false))] }
+    end
+
+    it 'has the pages of the ERB scaffold' do
+      models = %w[Div Plain Notice Error Content Helper]
+      write('config/routes.rb', "Rails.application.routes.draw { #{models.map { |model| "resources :#{model.tableize}" }.join('; ')} }\n")
+      add_routes('config/routes.rb')
+      models.each { |model| expect(render_pages('ruby2html', model)).to eq(render_pages('erb', model)) }
+    end
+
+    it 'has working pages for a model called Form, which the ERB scaffold has not' do
+      write('config/routes.rb', "Rails.application.routes.draw { resources :forms }\n")
+      add_routes('config/routes.rb')
+      pages = render_pages('ruby2html', 'Form')
+      expect(pages[:index]).to include('<div id="form_5">', 'T &amp; U')
+      expect(pages[:show]).to include('<div id="form_5">', 'T &amp; U')
+      expect(pages[:edit]).to include('<input type="text" value="T &amp; U" name="form[title]" id="form_title">')
+      expect(pages[:new]).to include('1 error prohibited this form from being saved:', '<li>Title is missing</li>', 'name="form[title]"')
+    end
+  end
+
+  # `Article` on purpose: `article` is also a tag, and here a partial's local and a block parameter.
+  describe 'a running scaffold', type: :request do
+    before do
+      skip routes_on_jruby if RUBY_ENGINE == 'jruby'
+
+      args = %w[Article title body:text published:boolean]
+      write('config/routes.rb', "Rails.application.routes.draw do\nend\n")
+      generate('scaffold', *args, '--template-engine=ruby2html', '--no-test-framework', '--no-helper')
+      generate('erb:scaffold', *args, into: path('erb'))
+
+      load Dir.glob(path('db/migrate/*_create_articles.rb')).first
+      ActiveRecord::Migration.suppress_messages { CreateArticles.migrate(:up) } # rolled back with the example
+      load path('app/models/article.rb')
+      Article.validates :title, presence: true
+      load path('app/controllers/articles_controller.rb')
+      ArticlesController.layout false
+      ArticlesController.allow_forgery_protection = true # the forms must carry a working token
+      add_routes('config/routes.rb')
+      use_views(:ruby2html)
+    end
+
+    after do
+      ActiveRecord::Base.connection_pool.schema_cache.clear!
+      %i[CreateArticles Article ArticlesController].each { |name| Object.send(:remove_const, name) if Object.const_defined?(name, false) }
+    end
+
+    def use_views(engine)
+      ArticlesController.view_paths = [path(engine == :erb ? 'erb/app/views' : 'app/views')]
+    end
+
+    # Runs the request against both sets of views.
+    def expect_same_page
+      html, erb = %i[ruby2html erb].map do |engine|
+        use_views(engine)
+        yield
+        normalize_html(response.body).gsub(/(name="authenticity_token" value=")[^"]+/, '\1')
+      end
+      use_views(:ruby2html)
+      expect(html).to eq(erb)
+    end
+
+    # Submits the page's form with the fields a browser would send.
+    def submit_form(values = {})
+      form = Capybara.string(response.body).find('form')
+      fields = form.all('input[name], textarea[name]', visible: :all).reject { |field| field[:type] == 'checkbox' && !field.checked? }
+      post form[:action], params: fields.to_h { |field| [field[:name], field.value] }.merge(values)
+    end
+
+    it 'serves the pages the ERB scaffold serves' do
+      Article.create!(title: '<script>alert(1)</script>', body: 'Text & more', published: true)
+      article = Article.create!(title: 'Second')
+
+      expect_same_page { get '/articles' }
+      expect(response.body).to include('&lt;script&gt;', 'Text &amp; more', '<a href="/articles/new">New article</a>')
+      expect(response.body).not_to include('<script>')
+      expect_same_page { get "/articles/#{article.id}" }
+      expect_same_page { get '/articles/new' }
+      expect_same_page { get "/articles/#{article.id}/edit" }
+    end
+
+    it 'creates, updates and destroys through its forms' do
+      get '/articles/new'
+      submit_form('article[title]' => '')
+      expect(response).to have_http_status(422)
+      expect(response.body).to include('1 error prohibited this article from being saved:')
+
+      submit_form('article[title]' => 'Created', 'article[body]' => 'Body', 'article[published]' => '1')
+      follow_redirect!
+      expect(response.body).to include('<p style="color: green">Article was successfully created.</p>', 'Created')
+      expect(Article.last).to have_attributes(title: 'Created', body: 'Body', published: true)
+
+      get "/articles/#{Article.last.id}/edit"
+      submit_form('article[title]' => 'Updated')
+      follow_redirect!
+      expect(response.body).to include('Article was successfully updated.', 'Updated')
+
+      submit_form # the show page's only form: Destroy this article
+      follow_redirect!
+      expect(response.body).to include('Article was successfully destroyed.')
+      expect(Article.count).to eq(0)
+    end
+  end
+end

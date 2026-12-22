@@ -4,9 +4,9 @@ require_relative 'render_spec_helper'
 
 # Differential fuzzing of the C extension against the pure-Ruby renderer with
 # hostile input: random bytes in several encodings (invalid UTF-8 included),
-# attribute names with markup characters, nested data:/aria: hashes and token
-# arrays, objects with odd #to_s / #html_safe?, BasicObjects, raising blocks
-# and swapped-in output buffers. Errors raised mid-render are rescued and
+# attribute names with markup characters, nested data:/aria: hashes, class: and
+# style: hashes, token arrays, element names, comments, objects with odd #to_s / #html_safe?, BasicObjects, raising blocks,
+# swapped-in output buffers and values that read, write or throw past the buffer. Errors raised mid-render are rescued and
 # written into the document, so a later byte difference still shows. Output
 # bytes, encoding and every exception's class and message must be identical.
 module RenderFuzz
@@ -16,7 +16,9 @@ module RenderFuzz
                Encoding::Shift_JIS].freeze
   TAGS = %i[div span p li a td turbo_frame].freeze
   VOID_TAGS = %i[br img input].freeze
-  NAMES = %i[class id data aria hidden data_x draggable title href].freeze
+  NAMES = %i[class style id data aria hidden data_x draggable title href].freeze
+  ELEMENT_NAMES = ['x-a', :'sl-button', 'linearGradient', 'br', :INPUT, 'h1', 'x' * 65, nil, 'a_b'].freeze
+  SVG_METHODS = %i[path g text linear_gradient foreign_object title].freeze
 
   Odd = Struct.new(:text, :safe) do
     def to_s = text
@@ -44,6 +46,17 @@ module RenderFuzz
     utf8.valid_encoding? ? utf8.encode(Encoding::UTF_16LE) : utf8
   end
 
+  # What a #to_s may return: a String, or one with its own idea of html_safe?.
+  def to_s_result(random)
+    text = string(random)
+    case random.rand(4)
+    when 0 then text.html_safe
+    when 1 then text.html_safe.tap(&:chomp!) # not safe any more
+    when 2 then Class.new(String) { undef_method :html_safe? if random.rand(2).zero? }.new(text)
+    else text
+    end
+  end
+
   def symbol(random)
     string(random).to_sym
   rescue EncodingError
@@ -60,10 +73,48 @@ module RenderFuzz
     when 5 then string(random).html_safe
     when 6 then depth < 3 ? Array.new(random.rand(0..3)) { value(random, depth + 1) } : 'leaf'
     when 7 then depth < 3 ? Array.new(random.rand(0..3)) { [key(random), value(random, depth + 1)] }.to_h : 'leaf'
-    when 8 then Odd.new(string(random), random.rand(2).zero?)
+    when 8 then Odd.new(to_s_result(random), random.rand(3).zero?)
     when 9 then OBJECTS.sample(random:)
     else string(random)
     end
+  end
+
+  # class: / style: Hashes, on their own or in a token Array.
+  def list_value(random, depth = 0)
+    entries = Array.new(random.rand(0..3)) do
+      key = depth < 2 && random.rand(6).zero? ? list_value(random, depth + 1) : [nil, :'--g_ap', 'font_size', key(random)].sample(random:)
+      [key, random.rand(3).zero? ? value(random, 2) : [true, false, nil, 'red', 1].sample(random:)]
+    end
+    random.rand(3).zero? ? ['a', *entries.map(&:first), entries.to_h] : entries.to_h
+  end
+
+  def attributes(random)
+    return {} if random.rand(3).zero?
+
+    attributes = Array.new(random.rand(1..3)) { [key(random), value(random)] }.to_h
+    attributes[%i[class style].sample(random:)] = list_value(random) if random.rand(3).zero?
+    attributes
+  end
+
+  # The buffer itself, or an object whose #to_s writes to it or throws :out.
+  def reentrant(random, buffer)
+    case random.rand(4)
+    when 0 then buffer
+    when 1 then Object.new.tap { |o| o.define_singleton_method(:to_s) { throw :out } }
+    else
+      written = string(random)
+      Object.new.tap { |o| o.define_singleton_method(:to_s) { buffer << written.b.force_encoding(Encoding::UTF_8); written } }
+    end
+  end
+
+  def reentrant_attributes(random, buffer)
+    items = Array.new(random.rand(1..3)) { random.rand(3).zero? ? value(random, 2) : reentrant(random, buffer) }
+    [{ rel: items }, { class: items.product([true]).to_h }, { style: { color: 'red', items.first => items.last } },
+     { data: { a: items.last } }, { id: items.first, title: items }].sample(random:)
+  end
+
+  def element_name(random)
+    random.rand(4).zero? ? value(random) : ELEMENT_NAMES.sample(random:)
   end
 
   def key(random)
@@ -83,9 +134,9 @@ module RenderFuzz
   def document(random, depth = 0)
     lambda do
       random.rand(1..4).times do
-        attributes = random.rand(3).zero? ? {} : Array.new(random.rand(1..3)) { [RenderFuzz.key(random), RenderFuzz.value(random)] }.to_h
+        attributes = RenderFuzz.attributes(random)
         begin
-          case random.rand(9)
+          case random.rand(16)
           when 0 then public_send(VOID_TAGS.sample(random:), **attributes)
           when 1 then plain RenderFuzz.value(random)
           when 2 then component RenderFuzz.value(random)
@@ -108,6 +159,32 @@ module RenderFuzz
               self.current_output = previous
             end
             plain [swapped.encoding.name, swapped.b]
+          when 6 then html_comment RenderFuzz.value(random)
+          when 7 then custom_element(RenderFuzz.element_name(random), RenderFuzz.value(random), **attributes)
+          when 8
+            custom_element(RenderFuzz.element_name(random), **attributes) do
+              doctype
+              RenderFuzz.value(random)
+            end
+          when 9
+            svg(**attributes) do |s|
+              s.public_send(SVG_METHODS.sample(random:), RenderFuzz.value(random), **attributes)
+              s.g(**RenderFuzz.attributes(random)) { RenderFuzz.value(random) }
+            end
+          when 10
+            output = current_output
+            next if output.bytesize > 2_000 # each copy of the buffer more than doubles it
+
+            attributes = RenderFuzz.reentrant_attributes(random, output)
+            content = RenderFuzz.reentrant(random, output)
+            catch(:out) do
+              case random.rand(4)
+              when 0 then public_send(VOID_TAGS.sample(random:), **attributes)
+              when 1 then custom_element('x-a', content, **attributes)
+              when 2 then html_comment(content)
+              else public_send(TAGS.sample(random:), content, **(random.rand(2).zero? ? attributes : {}))
+              end
+            end
           else
             child = depth < 3 ? RenderFuzz.document(random, depth + 1) : -> { RenderFuzz.value(random) }
             public_send(TAGS.sample(random:), **attributes, &child)

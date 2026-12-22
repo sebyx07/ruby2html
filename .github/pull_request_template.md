@@ -12,7 +12,7 @@
 - [ ] New behavior has specs (`spec/gem/` for the renderer); no new C warnings if `ext/` changed (`bin/build-ext --werror`)
 - [ ] Escaping unchanged, or the change is intentional and covered by specs
 - [ ] C change mirrored in `lib/gem/ruby2html/render/pure_ruby.rb` (byte-identical output; parity specs pass)
-- [ ] `CHANGELOG.md` `## [Unreleased]` updated for user-visible changes
+- [ ] `docs/changelog/unreleased.md` updated for user-visible changes
 - [ ] `llms.txt` / `CLAUDE.md` (or the nested `CLAUDE.md`) updated if DSL behavior or commands changed
 
 ## Performance (if relevant)

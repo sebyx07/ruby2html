@@ -5,20 +5,20 @@
 <rect x="360" y="51" width="10" height="10" rx="2" fill="#8f8f8f"/><text x="376" y="60" font-size="12" fill="#666666">other engines</text>
 <text x="250" y="90" font-size="12" text-anchor="end" fill="#191919">Slim</text>
 <path d="M260,78 h356.0 a4.0,4.0 0 0 1 4.0,4.0 v8.0 a4.0,4.0 0 0 1 -4.0,4.0 h-356.0 z" fill="#8f8f8f"/>
-<text x="628.0" y="90" font-size="12" fill="#191919">677</text>
-<text x="250" y="120" font-size="12" text-anchor="end" fill="#191919" font-weight="600">Ruby2html::Component</text>
-<path d="M260,108 h337.7 a4.0,4.0 0 0 1 4.0,4.0 v8.0 a4.0,4.0 0 0 1 -4.0,4.0 h-337.7 z" fill="#257de0"/>
-<text x="609.7" y="120" font-size="12" fill="#191919">643</text>
-<text x="250" y="150" font-size="12" text-anchor="end" fill="#191919" font-weight="600">ruby2html .html.rb templates</text>
-<path d="M260,138 h333.0 a4.0,4.0 0 0 1 4.0,4.0 v8.0 a4.0,4.0 0 0 1 -4.0,4.0 h-333.0 z" fill="#257de0"/>
-<text x="605.0" y="150" font-size="12" fill="#191919">634</text>
-<text x="250" y="180" font-size="12" text-anchor="end" fill="#191919">ERB</text>
-<path d="M260,168 h315.7 a4.0,4.0 0 0 1 4.0,4.0 v8.0 a4.0,4.0 0 0 1 -4.0,4.0 h-315.7 z" fill="#8f8f8f"/>
-<text x="587.7" y="180" font-size="12" fill="#191919">601</text>
-<text x="250" y="210" font-size="12" text-anchor="end" fill="#191919" font-weight="600">ViewComponent + ruby2html</text>
-<path d="M260,198 h312.0 a4.0,4.0 0 0 1 4.0,4.0 v8.0 a4.0,4.0 0 0 1 -4.0,4.0 h-312.0 z" fill="#257de0"/>
-<text x="584.0" y="210" font-size="12" fill="#191919">594</text>
+<text x="628.0" y="90" font-size="12" fill="#191919">467</text>
+<text x="250" y="120" font-size="12" text-anchor="end" fill="#191919" font-weight="600">ruby2html .html.rb templates</text>
+<path d="M260,108 h354.9 a4.0,4.0 0 0 1 4.0,4.0 v8.0 a4.0,4.0 0 0 1 -4.0,4.0 h-354.9 z" fill="#257de0"/>
+<text x="626.9" y="120" font-size="12" fill="#191919">466</text>
+<text x="250" y="150" font-size="12" text-anchor="end" fill="#191919" font-weight="600">Ruby2html::Component</text>
+<path d="M260,138 h341.0 a4.0,4.0 0 0 1 4.0,4.0 v8.0 a4.0,4.0 0 0 1 -4.0,4.0 h-341.0 z" fill="#257de0"/>
+<text x="613.0" y="150" font-size="12" fill="#191919">448</text>
+<text x="250" y="180" font-size="12" text-anchor="end" fill="#191919" font-weight="600">ViewComponent + ruby2html</text>
+<path d="M260,168 h325.2 a4.0,4.0 0 0 1 4.0,4.0 v8.0 a4.0,4.0 0 0 1 -4.0,4.0 h-325.2 z" fill="#257de0"/>
+<text x="597.2" y="180" font-size="12" fill="#191919">427</text>
+<text x="250" y="210" font-size="12" text-anchor="end" fill="#191919">ERB</text>
+<path d="M260,198 h317.9 a4.0,4.0 0 0 1 4.0,4.0 v8.0 a4.0,4.0 0 0 1 -4.0,4.0 h-317.9 z" fill="#8f8f8f"/>
+<text x="589.9" y="210" font-size="12" fill="#191919">418</text>
 <text x="250" y="240" font-size="12" text-anchor="end" fill="#191919">Phlex</text>
-<path d="M260,228 h294.4 a4.0,4.0 0 0 1 4.0,4.0 v8.0 a4.0,4.0 0 0 1 -4.0,4.0 h-294.4 z" fill="#8f8f8f"/>
-<text x="566.4" y="240" font-size="12" fill="#191919">561</text>
+<path d="M260,228 h283.0 a4.0,4.0 0 0 1 4.0,4.0 v8.0 a4.0,4.0 0 0 1 -4.0,4.0 h-283.0 z" fill="#8f8f8f"/>
+<text x="555.0" y="240" font-size="12" fill="#191919">373</text>
 </svg>

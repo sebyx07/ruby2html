@@ -38,49 +38,97 @@ env:
 # Gems are cached by ruby/setup-ruby (bundler-cache), keyed on the lockfile or
 # gemfile, Ruby version and OS.
 #
-# Cost shape: a change that touches only prose (`*.md`, `docs/`) runs the
-# `workflows` and `check` jobs and skips the rest (the `changes` job decides;
-# "CI OK" still reports). A pull request tests the oldest and the newest Ruby
-# and the oldest and the newest Rails line; the full generated matrices run on
-# every push to main that is not docs-only and on a manual run.
+# The steps every job repeats are YAML anchors, defined where they are first used:
+# `*checkout`, `*ruby` (.ruby-version + its bundle) and `*matrix-ruby` (matrix.ruby + its bundle).
+#
+# Cost shape, decided by the `plan` job:
+#
+#   docs only (`*.md`, `docs/`)   `workflows` and `check`; everything else is skipped
+#   pull request                  the oldest and the newest Ruby and Rails lines, the newest JRuby
+#                                 and TruffleRuby; the other platforms (`native`, `musl`) only when
+#                                 the change can reach the C extension
+#   push to main, manual run      every line of every matrix, and always the other platforms
+#
+# "CI OK" accepts a skipped job only when the plan says to skip exactly that job.
 jobs:
-  # Decides whether the change can affect the gated jobs. Anything it cannot
-  # read (API error, a truncated file list, a manual run) counts as code.
-  changes:
-    name: Changes / code or docs only
+  # One checkout decides what the run tests, so the matrices start after a single short job.
+  # Fails closed: a diff it cannot read counts as "everything changed", and a version list it cannot
+  # read fails the job, and with it "CI OK".
+  plan:
+    name: Plan / what this change needs
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      code: ${{ steps.detect.outputs.code }}
+      code: ${{ steps.plan.outputs.code }} # false: docs only
+      ext: ${{ steps.plan.outputs.ext }} # false: nothing `native` and `musl` test
+      rubies: ${{ steps.plan.outputs.rubies }} # ["3.1", "jruby", ...]
+      rails: ${{ steps.plan.outputs.rails }} # [{"ruby": "jruby", "rails": "7.2"}, ...]
     steps:
-      - id: detect
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2 # the merge commit of a pull request and its parents
+          persist-credentials: false
+      - id: plan
         env:
-          GH_TOKEN: ${{ github.token }}
-          # The commits this run tests: the base and the commit that is checked out (for a pull
-          # request that is the merge commit, so a file main moved is seen where it lands).
-          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD: ${{ github.sha }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          code=true
-          # "<files> <paths outside the docs filter>"; a rename counts under its old and its
-          # new name, and the filter tests whole paths (prefix or suffix, no line anchors). The compare API lists at most 300 files: 300 means "truncated".
-          # shellcheck disable=SC2016  # $paths is a jq variable, not a shell one
-          counts=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE...$HEAD" --jq '
-            [.files[] | .filename, (.previous_filename // empty)] as $paths
-            | "\(.files | length) \($paths | map(select((endswith(".md") or startswith("docs/")) | not)) | length)"') || counts=''
-          read -r files other <<<"$counts" || true
-          if [ -n "$files" ] && [ "$files" -gt 0 ] && [ "$files" -lt 300 ] && [ "$other" = 0 ]; then
-            code=false
+          # What changed: a pull request checks out its merge commit, whose first parent is the
+          # base it lands on; a push names the commit main was at. --no-renames lists a renamed
+          # file under its old and its new name.
+          case "$EVENT" in
+            pull_request) base='HEAD^1' ;;
+            push) base=$BEFORE; git fetch --quiet --depth=1 origin "$BEFORE" || base='' ;;
+            *) base='' ;;
+          esac
+          paths=''
+          if [ -n "$base" ]; then
+            paths=$(git diff --name-only --no-renames "$base" HEAD) || paths=''
           fi
-          echo "files changed: ${files:-unreadable}, outside the docs filter: ${other:-unreadable}"
-          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
+          # `native` and `musl` run the gem specs without Rails on another CPU, OS and libc. These
+          # paths cannot matter there: the Rails integration is plain Ruby, and the rest is not in
+          # those specs. A path this list does not know counts as native.
+          not_native='\.md$|^(\.claude|\.devcontainer|\.dz|\.vscode|app|bench|config|db|docs|ext/java|public|site)/'
+          not_native+='|^\.github/(ISSUE_TEMPLATE/|dependabot\.yml$|workflows/(benchmark|canary|pages|release)\.yml$)'
+          not_native+='|^lib/gem/ruby2html/(rails_components/|(railtie|rails_helper|component|component_helper)\.rb$)'
+          not_native+='|^spec/(benchmarks|bin|features|gem/rails)/|^spec/ci/.*_spec\.rb$|^gemfiles/rails'
+
+          code=true ext=true
+          if [ -n "$paths" ]; then
+            grep -qvE '\.md$|^docs/' <<<"$paths" || code=false ext=false
+            [ "$EVENT" != pull_request ] || grep -qvE "$not_native" <<<"$paths" || ext=false
+          fi
+          echo "$(grep -c . <<<"$paths" || true) path(s) changed since ${base:-(unknown: run everything)}"
+          printf '%s\n' "code=$code" "ext=$ext" | tee -a "$GITHUB_OUTPUT"
+          [ "$code" = true ] || exit 0
+
+          # Which versions. `jruby` and `truffleruby` are setup-ruby's aliases for the newest release;
+          # JRuby 9.4 implements Ruby 3.1, the gemspec floor: drop it when that floor moves.
+          rubies=$(bin/ruby-versions)
+          engines='["jruby-9.4", "jruby-10.0", "jruby", "truffleruby", "truffleruby+graalvm"]'
+          cruby_rails=$(bin/rails-versions 7.2) # the demo app's floor
+          jruby_rails=$(bin/rails-versions 7.2 --jruby)
+          truffleruby_rails=$cruby_rails
+          if [ "$EVENT" = pull_request ]; then
+            rubies=$(jq -c '[first, last] | unique' <<<"$rubies")
+            engines='["jruby", "truffleruby"]'
+            cruby_rails=$(jq -c '[first, last] | unique' <<<"$cruby_rails")
+            jruby_rails=$(jq -c '[last]' <<<"$jruby_rails")
+            truffleruby_rails=$(jq -c '[last]' <<<"$truffleruby_rails")
+          fi
+          on() { jq --arg ruby "$1" 'map({ruby: $ruby, rails: .})' <<<"$2"; }
+          rails=$({ on "$(cat .ruby-version)" "$cruby_rails"; on jruby "$jruby_rails"; on truffleruby "$truffleruby_rails"; } | jq -cs add)
+          rubies=$(jq -c --argjson engines "$engines" '. + $engines' <<<"$rubies")
+          printf '%s\n' "rubies=$rubies" "rails=$rails" | tee -a "$GITHUB_OUTPUT"
 
   workflows:
     name: Lint / workflows (actionlint + zizmor) + repo guards
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: actionlint
@@ -100,11 +148,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       # ubuntu runners ship gcc/make: no apt build-essential step needed.
-      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+      - &ruby
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: .ruby-version
           bundler-cache: true
@@ -114,14 +161,12 @@ jobs:
 
   audit:
     name: Security / bundle-audit
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+      - *checkout
       - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: .ruby-version
@@ -130,92 +175,131 @@ jobs:
       - name: Check Gemfile.lock against the Ruby advisory database
         run: bundle-audit check --update
 
-  ruby-versions:
-    name: Matrix / Ruby versions
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    # Every maintained CRuby (>= 3.1, the gemspec floor) from cache.ruby-lang.org; head is excluded
-    # below (monthly in canary.yml), so new Ruby releases are tested automatically.
-    uses: ruby/actions/.github/workflows/ruby_versions.yml@f4d74de05ecaf77cb922e27210650f2838191429 # master, 2026-11-18
-    with:
-      engine: cruby
-      min_version: 3.1
-
-  rubies:
-    # The CRuby list the matrix jobs use: every maintained release without head (monthly in
-    # canary.yml); a pull request keeps the oldest and the newest.
-    name: Matrix / Ruby versions for this run
-    needs: ruby-versions
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      versions: ${{ steps.pick.outputs.versions }}
-    steps:
-      - id: pick
-        env:
-          ALL: ${{ needs.ruby-versions.outputs.versions }}
-          EVENT: ${{ github.event_name }}
-        run: |
-          versions=$(jq -c 'map(select(. != "head")) | sort_by(split(".") | map(tonumber))' <<<"$ALL")
-          if [ "$EVENT" = pull_request ]; then
-            versions=$(jq -c '[first, last] | unique' <<<"$versions")
-          fi
-          [ "$(jq length <<<"$versions")" -gt 0 ] || { echo "::error::No Ruby versions to test (got '$ALL')."; exit 1; }
-          echo "versions=$versions" | tee -a "$GITHUB_OUTPUT"
-
   gem-specs:
-    name: Gem specs / Ruby ${{ matrix.ruby }}
-    needs: rubies
+    # CRuby (C extension), JRuby (Java escaper jar, -java gem) and TruffleRuby (pure Ruby): the gem
+    # specs, the same specs on the pure-Ruby renderer, and the packaged gem.
+    name: Gem / ${{ matrix.ruby }}
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        ruby: ${{ fromJSON(needs.rubies.outputs.versions) }}
+        ruby: ${{ fromJSON(needs.plan.outputs.rubies) }} # head versions: monthly in canary.yml
     env:
-      # No Rails and no lockfile: resolves on every Ruby, old and new.
+      # rspec + activesupport + htmlbeautifier only. No Rails, no lockfile: resolves on every
+      # engine and version, old and new.
       BUNDLE_GEMFILE: ${{ github.workspace }}/gemfiles/standalone.gemfile
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+      - *checkout
+      - &matrix-ruby
+        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
         with:
           ruby-version: ${{ matrix.ruby }}
           bundler-cache: true
+      # Compiles first: the C extension on CRuby, the Java escaper (ext/java) on JRuby, nothing on
+      # TruffleRuby (its JIT is faster on the pure-Ruby renderer).
       - name: Compile + RSpec (spec/gem without Rails)
         run: bundle exec rake spec:standalone
+      # On TruffleRuby that was the run above. On JRuby it means without the Java escaper: on main only,
+      # the slowest job of a pull request would become slower for one method.
+      - name: RSpec without native code (RUBY2HTML_DISABLE_EXT=1)
+        if: ${{ !contains(matrix.ruby, 'ruby') || (startsWith(matrix.ruby, 'jruby') && github.event_name != 'pull_request') }}
+        run: bundle exec rake spec:standalone
+        env:
+          RUBY2HTML_DISABLE_EXT: '1'
+      # No `bundle exec` on purpose: the gem must build, install and render with plain RubyGems.
+      - name: Build gem, install into temp GEM_HOME, render without Rails
+        run: ruby bin/gem-smoke
+
+  rails:
+    # The demo app and the Rails integration on every engine. sqlite3 is a C extension, so JRuby
+    # uses activerecord-jdbcsqlite3-adapter, and only the Rails lines that has a release for.
+    name: Rails ${{ matrix.rails }} / ${{ matrix.ruby }}
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.rails) }} # Rails edge: monthly in canary.yml
+    env:
+      RAILS_VERSION: ${{ matrix.rails }}
+      BUNDLE_GEMFILE: ${{ github.workspace }}/gemfiles/rails.gemfile
+      # JRuby without its JIT: these specs run every line a few times, and take half as long. The
+      # gem specs above keep the default.
+      JRUBY_OPTS: --dev
+    steps:
+      - *checkout
+      - *matrix-ruby
+      # The audit of the resolved set rides on it.
+      - run: bundle exec rake compile
+      - name: Resolved versions
+        run: grep -E '^    (rails|view_component|phlex-rails|rspec-rails|sqlite3|activerecord-jdbcsqlite3-adapter) \(' "$BUNDLE_GEMFILE.lock"
+      - name: RSpec (integration specs)
+        run: bundle exec rspec spec/features spec/gem/rails
+      # The renderer JRuby and TruffleRuby use, behind the same Rails helpers and handler.
+      - name: RSpec (integration specs) without the C extension
+        if: ${{ !contains(matrix.ruby, 'ruby') }} # CRuby: a bare version number
+        run: bundle exec rspec spec/features spec/gem/rails
+        env:
+          RUBY2HTML_DISABLE_EXT: '1'
 
   native:
-    # x86_64 = SSE2 path, aarch64/arm64 = NEON path.
+    # The C extension on the platforms and compilers the jobs above do not have: NEON (arm64)
+    # instead of SSE2, clang, and MinGW UCRT.
     name: C ext / ${{ matrix.name }}
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: plan
+    if: needs.plan.outputs.ext == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { name: Linux arm64 (gcc), os: ubuntu-24.04-arm }
-          - { name: macOS arm64 (clang), os: macos-latest }
+          - { name: Linux arm64 (gcc), os: ubuntu-24.04-arm, ruby: .ruby-version }
+          - { name: macOS arm64 (clang), os: macos-latest, ruby: .ruby-version }
+          # `ruby` = the newest release setup-ruby has: RubyInstaller skips some patch releases.
+          - { name: Windows (mingw-ucrt), os: windows-latest, ruby: ruby }
+    env:
+      BUNDLE_GEMFILE: ${{ github.workspace }}/gemfiles/standalone.gemfile
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
-      - name: Compile + RSpec (spec/gem)
-        run: bundle exec rake spec:gem
+      - *checkout
+      - *matrix-ruby
+      - name: Compile + RSpec (spec/gem without Rails)
+        run: bundle exec rake spec:standalone
       - name: Packaged gem installs and renders
-        run: bundle exec rake smoke
+        run: ruby bin/gem-smoke
 
+  musl:
+    # Alpine: musl instead of glibc, the usual base image of a small production container.
+    # setup-ruby has no musl builds, so the official image runs the steps.
+    name: C ext / Alpine (musl)
+    needs: plan
+    if: needs.plan.outputs.ext == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BUNDLE_GEMFILE: ${{ github.workspace }}/gemfiles/standalone.gemfile
+    steps:
+      - *checkout
+      - name: Compile + RSpec (spec/gem without Rails), then the packaged gem
+        run: |
+          # Mounted at the same path, so BUNDLE_GEMFILE holds inside too.
+          docker run --rm -v "$PWD:$PWD" -w "$PWD" -e CI -e BUNDLE_GEMFILE "ruby:$(cat .ruby-version)-alpine" sh -euxc '
+            apk add --no-cache build-base git
+            bundle install --jobs 4
+            bundle exec rake spec:standalone
+            ruby bin/gem-smoke'
+
+  # This job and the next run the Rails specs too: the template compiler and the output bridge call
+  # the extension in ways the renderer specs do not. So they run for every code change.
   strict-ext:
-    name: C ext / ${{ matrix.cc }} -Werror
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    name: C ext / ${{ matrix.cc }} -Werror + GC stress
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
@@ -223,13 +307,8 @@ jobs:
       matrix:
         cc: [gcc, clang]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
+      - *checkout
+      - *ruby
       - name: Build with warnings as errors
         run: bin/build-ext --cc="$CC" --werror
         env:
@@ -238,21 +317,20 @@ jobs:
         run: bundle exec rake spec:gem
         env:
           SKIP_COMPILE: '1'
+      # A collection at every allocation: a missing RB_GC_GUARD fails here instead of crashing one
+      # process in a million. On the optimized builds, because the optimizer drops the reference.
+      - name: Renderer specs under GC stress and compaction
+        run: bundle exec rspec -I lib/gem -I lib spec/ci/gc_stress.rb spec/gem/render*_spec.rb
 
   sanitizers:
     name: C ext / ASAN + UBSAN
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
+    needs: plan
+    if: needs.plan.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
+      - *checkout
+      - *ruby
       - name: Build instrumented extension
         run: bin/build-ext --sanitize
       - name: RSpec (spec/gem) with sanitizer runtimes preloaded
@@ -266,180 +344,35 @@ jobs:
           ASAN_OPTIONS: detect_leaks=0:abort_on_error=1:strict_string_checks=1:use_sigaltstack=0
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
 
-  fallback:
-    name: Pure Ruby fallback / RUBY2HTML_DISABLE_EXT=1
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
-      - name: RSpec (spec/gem) without the C extension
-        run: bundle exec rake spec:gem
-        env:
-          RUBY2HTML_DISABLE_EXT: '1'
-          SKIP_COMPILE: '1'
-
-  engines:
-    name: Engine / ${{ matrix.ruby }}
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        ruby: [jruby, truffleruby] # setup-ruby aliases for the latest releases
-    env:
-      # rspec + activesupport + htmlbeautifier only: no Rails, no sqlite3.
-      BUNDLE_GEMFILE: ${{ github.workspace }}/gemfiles/standalone.gemfile
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
-        with:
-          ruby-version: ${{ matrix.ruby }}
-          bundler-cache: true
-      # spec:standalone compiles first: on JRuby that builds the Java escaper
-      # jar (ext/java), on TruffleRuby extconf.rb no-ops (pure Ruby is faster).
-      - name: RSpec (spec/gem without Rails)
-        run: bundle exec rake spec:standalone
-      # On JRuby this builds and renders from the -java gem (jar inside); on
-      # TruffleRuby the pure-Ruby gem.
-      - name: Packaged gem installs and renders
-        run: bundle exec ruby bin/gem-smoke
-
-  rails-versions:
-    name: Matrix / Rails versions
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      versions: ${{ steps.versions.outputs.versions }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - id: versions
-        # Every stable Rails MAJOR.MINOR >= 7.2 (the demo app's floor), from rubygems.org,
-        # oldest first; a pull request keeps the oldest and the newest line.
-        env:
-          EVENT: ${{ github.event_name }}
-        run: |
-          versions=$(ruby bin/rails-versions 7.2)
-          if [ "$EVENT" = pull_request ]; then
-            versions=$(jq -c '[first, last] | unique' <<<"$versions")
-          fi
-          echo "versions=$versions" | tee -a "$GITHUB_OUTPUT"
-
-  rails:
-    name: Rails ${{ matrix.rails }}
-    needs: rails-versions
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        rails: ${{ fromJSON(needs.rails-versions.outputs.versions) }} # edge: monthly in canary.yml
-    env:
-      RAILS_VERSION: ${{ matrix.rails }}
-      BUNDLE_GEMFILE: ${{ github.workspace }}/gemfiles/rails.gemfile
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
-        with:
-          ruby-version: .ruby-version
-          bundler-cache: true
-      - run: bundle exec rake compile
-      - name: Resolved versions
-        run: bundle list | grep -E ' (rails|view_component|phlex-rails|rspec-rails|sqlite3) '
-      - name: RSpec (integration specs)
-        run: bundle exec rspec spec/features spec/gem/rails
-      # The renderer JRuby and TruffleRuby use, behind the same Rails helpers and handler.
-      - name: RSpec (integration specs) without the C extension
-        run: bundle exec rspec spec/features spec/gem/rails
-        env:
-          RUBY2HTML_DISABLE_EXT: '1'
-
-  rails-jruby:
-    # The Rails integration on JRuby (Java escaper + pure-Ruby renderer). One Rails line: sqlite3 is
-    # a C extension, and activerecord-jdbcsqlite3-adapter, numbered after the Rails line it supports
-    # (72.x = Rails 7.2), has no release for a newer line yet. Move RAILS_VERSION up when one ships.
-    # gemfiles/rails_common.rb holds view_component below 4.16 on JRuby (it calls Ractor at boot).
-    name: Rails 7.2 / JRuby
-    needs: changes
-    if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    env:
-      RAILS_VERSION: '7.2'
-      BUNDLE_GEMFILE: ${{ github.workspace }}/gemfiles/rails.gemfile
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
-        with:
-          ruby-version: jruby
-          bundler-cache: true
-      # Builds the Java escaper jar (ext/java); the audit of the resolved set rides on it.
-      - run: bundle exec rake compile
-      - name: Resolved versions
-        run: bundle list | grep -E ' (rails|view_component|phlex-rails|rspec-rails|activerecord-jdbcsqlite3-adapter) '
-      - name: RSpec (integration specs)
-        run: bundle exec rspec spec/features spec/gem/rails
-
-  package:
-    name: Package / build + install on Ruby ${{ matrix.ruby }}
-    needs: rubies
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        ruby: ${{ fromJSON(needs.rubies.outputs.versions) }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # No Bundler on purpose: the gem must build and install with plain RubyGems.
-      - uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
-        with:
-          ruby-version: ${{ matrix.ruby }}
-          bundler: none
-      - name: Build gem, install into temp GEM_HOME, render without Rails
-        run: ruby bin/gem-smoke
-
   ci-ok:
     name: CI OK
     if: always()
-    # Every job here must pass; nothing is allowed to fail (a docs-only change skips the
-    # jobs gated on `changes`, and only then is `skipped` accepted). Ruby head and Rails edge run monthly in
-    # canary.yml, where the developerz.ai `improve` checkup picks up what they find.
-    needs: [changes, workflows, check, audit, rubies, gem-specs, native, strict-ext, sanitizers, fallback, engines, rails, rails-jruby, package]
+    # Every job must pass; nothing is allowed to fail. A job counts as passed without running only
+    # when the plan says to skip exactly that job: all but `plan`, `workflows` and `check` on a
+    # docs-only change, `native` and `musl` when nothing they test changed. Ruby, JRuby, TruffleRuby
+    # and Rails head run monthly in canary.yml, where the developerz.ai `improve` checkup picks up
+    # what they find.
+    needs: [plan, workflows, check, audit, gem-specs, rails, native, musl, strict-ext, sanitizers]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: All required jobs passed
         env:
-          RESULTS: ${{ join(needs.*.result, ' ') }}
-          CODE: ${{ needs.changes.outputs.code }}
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          echo "Results: $RESULTS (code change: $CODE)"
-          for r in $RESULTS; do
-            if [ "$r" = skipped ] && [ "$CODE" = false ]; then continue; fi
-            if [ "$r" != success ]; then
-              echo "::error::A required job finished with '$r'"
-              exit 1
-            fi
-          done
+          jq -r '"plan: \(.plan.outputs)", (to_entries[] | "\(.key): \(.value.result)")' <<<"$NEEDS"
+          failed=$(jq -r '
+            .plan.outputs as $plan
+            | [to_entries[]
+               | select(.value.result != "success")
+               | select((
+                   .value.result == "skipped" and (
+                     ($plan.code == "false" and (.key | IN("plan", "workflows", "check") | not)) or
+                     ($plan.ext == "false" and (.key | IN("native", "musl"))))
+                 ) | not)
+               | "\(.key) (\(.value.result))"]
+            | join(", ")' <<<"$NEEDS")
+          if [ -n "$failed" ]; then
+            echo "::error::Required jobs that did not pass: $failed"
+            exit 1
+          fi

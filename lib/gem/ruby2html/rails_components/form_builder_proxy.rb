@@ -1,40 +1,36 @@
 # frozen_string_literal: true
 
-require_relative 'base_component'
+require_relative 'output_bridge'
 
 module Ruby2html
   module RailsComponents
-    # Delegates to Rails' +form_with+ so the form tag, CSRF token, method
-    # spoofing (_method), multipart detection and URL resolution match Rails
-    # exactly. The yielded builder is wrapped in a FormBuilderProxy so that
-    # calls like +f.text_field :name+ write straight into the Ruby2html output.
-    class FormWith < BaseComponent
-      private
-        def block_arg(arg)
-          FormBuilderProxy.wrap(@render, arg)
-        end
-    end
-
-    # Forwards every call to the wrapped ActionView FormBuilder. Markup results
-    # (html_safe strings) are appended to the renderer and +nil+ is returned so
-    # a block's return value can't re-emit them; anything else (f.object,
+    # Forwards every call to the wrapped ActionView FormBuilder and appends
+    # markup results (html_safe strings) to the output, so
+    # <tt>f.text_field :name</tt> is all a template writes; it returns nil, so
+    # that a block's return value can't re-emit them. Anything else (f.object,
     # f.field_id, ...) is returned unchanged. Builder methods that clash with
     # private Kernel methods (select, format, ...) still reach method_missing.
+    #
+    # The builder may be passed on to a partial (<tt>render 'fields', f: f</tt>):
+    # an .html.rb partial gets the markup in its own output, an ERB one as the
+    # return value that <tt><%= f.text_field :name %></tt> prints.
     class FormBuilderProxy
       include OutputCapture
 
-      def self.wrap(render, arg)
+      # +arg+ is anything a helper yields to its block.
+      def self.wrap(render, context, arg)
         return arg unless defined?(ActionView::Helpers::FormBuilder) && arg.is_a?(ActionView::Helpers::FormBuilder)
 
-        new(render, arg)
+        new(render, context, arg)
       end
 
-      def initialize(render, builder)
+      def initialize(render, context, builder)
         @render = render
+        @context = context if OutputBridge.track_forms(context, render)
         @builder = builder
       end
 
-      # The underlying ActionView::Helpers::FormBuilder.
+      # The underlying ActionView builder.
       def __builder__
         @builder
       end
@@ -54,13 +50,16 @@ module Ruby2html
           result = @builder.public_send(name, *args, **options, &capturing(block))
           return result unless result.is_a?(String) && result.html_safe?
 
-          @render.plain(result)
+          writer = OutputBridge.writer(@context, @render)
+          return result unless writer
+
+          writer.plain(result)
           nil
         end
 
         # Nested builders (fields_for / fields) are wrapped as well.
         def block_arg(arg)
-          FormBuilderProxy.wrap(@render, arg)
+          FormBuilderProxy.wrap(@render, @context, arg)
         end
     end
   end
