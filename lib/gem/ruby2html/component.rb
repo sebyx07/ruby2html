@@ -25,26 +25,58 @@ module Ruby2html
   # Nested in another Ruby2html component or .html.rb template it writes into
   # the parent's buffer directly; only the outermost render allocates one.
   #
-  # Define +view_template+ (or +call+). +template+ is accepted when a subclass
-  # overrides it, but shadows the <template> tag for that component.
+  # Define +view_template+ (or +call+). +yield+ in it runs the block given to
+  # render, like #content; what it yields is passed on. +template+ is accepted
+  # when a subclass overrides it, but shadows the <template> tag for that
+  # component.
+  #
+  # Rails is optional: <tt>CardComponent.new(title: 'Hi').render_in</tt> renders
+  # without a view context. Only #helpers and what needs it (link_to,
+  # content_for, partials, ...) then raises.
   class Component
     include Ruby2html::IMPLEMENTATION
 
     INITIAL_CAPACITY = 1024
 
+    # What #capture returns without ActiveSupport::SafeBuffer: markup that
+    # #plain and the tags don't escape again. Frozen, and a copy or an unfrozen
+    # one (from Marshal) isn't safe: anything could be appended to it.
+    class Markup < String
+      def initialize(html)
+        super
+        @html_safe = true
+        freeze
+      end
+
+      def initialize_copy(other)
+        super
+        @html_safe = false
+      end
+
+      def html_safe?
+        frozen? && @html_safe
+      end
+    end
+    private_constant :Markup
+
     # Rails helpers whose markup must land in the component's buffer. The
     # component itself is the RailsComponents "renderer" (it has #plain and
-    # #current_output). Constants are resolved lazily: they need ActionView.
-    Render::RAILS_HELPER_COMPONENTS.each do |name, klass|
+    # #current_output).
+    Render::OUTPUT_HELPERS.each do |name|
       define_method(name) do |*args, **options, &block|
-        RailsComponents.const_get(klass).new(self, helpers, name, *args, **options).render(&block)
+        RailsComponents::BaseComponent.new(self, helpers, name, *args, **options).render(&block)
       end
     end
 
     class << self
-      # Entry method, resolved once per class.
+      # The method that renders the component, resolved once per class: the
+      # template itself, unless the class has a #render? to ask first.
       def __r2h_entry
-        @__r2h_entry ||=
+        @__r2h_entry ||= instance_method(:render?).owner == Component ? __r2h_template : :__r2h_render_if
+      end
+
+      def __r2h_template
+        @__r2h_template ||=
           if method_defined?(:view_template) then :view_template
           elsif method_defined?(:call) then :call
           elsif instance_method(:template).owner != Ruby2html::IMPLEMENTATION then :template
@@ -61,22 +93,34 @@ module Ruby2html
       end
     end
 
-    # The buffer currently written to (RailsComponents swap it to capture blocks).
+    # The buffer currently written to (the tag methods write here).
     attr_accessor :current_output
 
-    # Rails' entry point: `render component` in views and controllers. Rails 8.2+ passes
-    # `locals:` (render_in without options is deprecated there); a component takes its data
-    # through #initialize, so options are accepted and ignored.
-    def render_in(view_context, **_options, &block)
+    # Rails' entry point: `render component` in views and controllers. Without a
+    # view context it renders outside Rails, and returns a plain String when
+    # ActiveSupport isn't loaded. Rails 8.2+ passes `locals:` (render_in without
+    # options is deprecated there); a component takes its data through
+    # #initialize, so options are accepted and ignored.
+    def render_in(view_context = nil, **_options, &block)
       buffer = String.new(capacity: self.class.__r2h_capacity, encoding: Encoding::UTF_8)
-      content = block && -> { plain(view_context.capture(self, &block)) }
-      render_into(buffer, view_context, content)
-      self.class.__r2h_capacity = buffer.bytesize if buffer.bytesize > self.class.__r2h_capacity
-      defined?(ActiveSupport::SafeBuffer) ? ActiveSupport::SafeBuffer.new(buffer) : buffer
+      if view_context
+        bridge = RailsComponents::OutputBridge.claim(view_context) do |view|
+          RailsComponents::OutputBridge.open(view_context = view, self, buffer)
+        end
+      end
+      content = block && (view_context ? __r2h_captured_content(view_context, block) : __r2h_block_content(block))
+      render_into(bridge ? bridge.output : buffer, view_context && RailsComponents::OutputBridge.helpers(view_context), content)
+      html = defined?(ActiveSupport::SafeBuffer) ? ActiveSupport::SafeBuffer.new(buffer) : buffer
+      html = bridge.result(html) if bridge
+      self.class.__r2h_capacity = html.bytesize if html.bytesize > self.class.__r2h_capacity
+      html
+    ensure
+      bridge&.close
     end
 
     # Writes the component into +buffer+ (a parent's output) and returns nil.
-    # +content+ is a callable run by #content. Re-entrant: state is restored.
+    # +content+ is a Proc that emits the block given to render: #content calls
+    # it, and it is the template's own block. Re-entrant: state is restored.
     def render_into(buffer, view_context, content = nil)
       previous_output = @current_output
       previous_helpers = @__r2h_helpers
@@ -84,7 +128,7 @@ module Ruby2html
       @current_output = buffer
       @__r2h_helpers = view_context
       @__r2h_content = content
-      __send__(self.class.__r2h_entry)
+      __send__(self.class.__r2h_entry, &content)
       nil
     ensure
       @current_output = previous_output
@@ -92,11 +136,17 @@ module Ruby2html
       @__r2h_content = previous_content
     end
 
+    # Override to render nothing when it returns false. Asked on every render,
+    # with #helpers available.
+    def render?
+      true
+    end
+
     # The view context (Rails helpers, routes, request, ...).
     def helpers
       return @__r2h_helpers if @__r2h_helpers
 
-      raise Ruby2html::Error, "#{self.class.name}#helpers is only available while rendering"
+      raise Ruby2html::Error, "#{self.class.name}#helpers is only available while rendering in a view"
     end
 
     # Emits the block given to render (see #render_in / #render).
@@ -111,7 +161,7 @@ module Ruby2html
     def render(*args, **options, &block)
       first = args.first
       if args.size == 1 && options.empty? && first.is_a?(Component)
-        first.render_into(@current_output, helpers, block && first.__r2h_block_content(self, block))
+        first.render_into(@current_output, @__r2h_helpers, block && first.__r2h_block_content(block))
       elsif block
         RailsComponents::TemplateHelpers.new(self, helpers).render(*args, **options, &block)
       else
@@ -120,24 +170,68 @@ module Ruby2html
       nil
     end
 
-    # A #render_into content callable for a block written in Ruby2html code
-    # (`render(card) { em 'x' }`). The block writes through +parent+ (the
-    # renderer or component it appears in), so while it runs, parent writes
-    # into this component's current buffer, which may be a capture (e.g. a
-    # link_to block). As with ActionView's capture, the block gets the
-    # component, and a String it returns without writing is the (escaped)
-    # content.
-    def __r2h_block_content(parent, block)
-      lambda do
-        buffer = @current_output
-        previous = parent.current_output
-        parent.current_output = buffer
-        size = buffer.bytesize
-        value = block.call(self)
-        plain(value) if value.is_a?(String) && buffer.bytesize == size
-      ensure
-        parent.current_output = previous
-      end
+    # The block's markup, html_safe, instead of writing it to the page. A String
+    # returned by a block that wrote nothing is escaped, as in Rails.
+    def capture(*args, &block)
+      return helpers.capture(*args, &block) if @__r2h_helpers || @current_output.nil?
+
+      markup = RailsComponents::OutputCapture.cut(@current_output) { __r2h_emit(block, *args) }
+      return if markup.empty?
+
+      defined?(ActiveSupport::SafeBuffer) ? ActiveSupport::SafeBuffer.new(markup) : Markup.new(markup)
     end
+
+    # Rails' content_for and provide, for the layout.
+    def content_for(...)
+      helpers.content_for(...)
+    end
+
+    def provide(...)
+      helpers.provide(...)
+    end
+
+    # Rails' fragment caching. The key has the digest of the template being
+    # rendered, not of this class: put a version in +name+ when that matters.
+    # Without a view context there is no cache store, so the block just runs.
+    def cache(name = {}, options = {}, &block)
+      @__r2h_helpers ? @__r2h_helpers.cache(name, options, &block) : yield
+      nil
+    end
+
+    def cache_if(condition, name = {}, options = {}, &block)
+      condition ? cache(name, options, &block) : yield
+      nil
+    end
+
+    def cache_unless(condition, name = {}, options = {}, &block)
+      cache_if(!condition, name, options, &block)
+    end
+
+    # The #render_into content for a block written in Ruby2html code
+    # (`render(card) { em 'x' }`): the code around it writes to the same buffer
+    # as this component, so the block just runs. It gets what the template
+    # yields, or else the component, as with ActionView's capture.
+    def __r2h_block_content(block)
+      ->(*args) { __r2h_emit(block, *(args.empty? ? [self] : args)) }
+    end
+
+    private
+      # The entry of a class that overrides #render?.
+      def __r2h_render_if(&content)
+        __send__(self.class.__r2h_template, &content) if render?
+      end
+
+      # The same for a block given to Rails' render: it may be ERB.
+      def __r2h_captured_content(view_context, block)
+        ->(*args) { plain(view_context.capture(*(args.empty? ? [self] : args), &block)) }
+      end
+
+      # Runs a block of tags in place. A String it returns without writing
+      # anything is its (escaped) content.
+      def __r2h_emit(block, *args)
+        size = @current_output.bytesize
+        value = block.call(*args)
+        plain(value) if value.is_a?(String) && @current_output.bytesize == size
+      end
   end
 end

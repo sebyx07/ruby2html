@@ -73,6 +73,56 @@ RSpec.describe Ruby2html::TemplateHandler do
     expect(render_source(source)).to eq('<h1>HI</h1>')
   end
 
+  # Ruby may read on after the template's last line: into the code the handler puts there.
+  describe 'the last line of a template' do
+    let(:whole) do
+      { "render 'spec/form', post:" => '<i>P</i>', "render 'spec/form', post:\n\n" => '<i>P</i>', "render 'spec/form', post: # the form" => '<i>P</i>',
+        'render "spec/form", { post: }' => '<i>P</i>', 'b post, id:' => '<b id="7">P</b>', 'b post, **options, id:' => '<b class="c" id="7">P</b>',
+        'plain content_tag :b, post, id:' => '<b id="7">P</b>', 'b post \\' => '<b>P</b>', "b post \\\n" => '<b>P</b>',
+        "b post\nrest = 1.." => '<b>P</b>', "b post\n=begin\nend\n=end" => '<b>P</b>', "b <<~TEXT\n  P\nTEXT" => "<b>P\n</b>" }
+    end
+    let(:unfinished) do
+      ['b post if post &&', 'b post ||', 'b post +', 'b post,', 'b post.', 'b post&.', 'b(post', 'b post, id: [', 'x =', 'b post ? 1 :', 'b post, *',
+       'b post, &', 'b post rescue', 'not', "b 'P", 'b "P', 'b %w[P', "b <<~TEXT\n  P", "=begin\nb post", 'div {', "div do\n  b post", "b post\nend", 'b post }']
+    end
+
+    def render_last_line(source)
+      render_template({ 'spec/show.html.rb' => "post = 'P'\nid = 7\noptions = { class: 'c' }\n#{source}", 'spec/_form.html.rb' => 'i post' })
+    end
+
+    { 'compiled' => false, 'compiled, annotated' => true }.each do |name, annotate|
+      it "ends there, however it is written (#{name})" do
+        allow(ActionView::Base).to receive(:annotate_rendered_view_with_filenames).and_return(annotate)
+        whole.each do |source, html|
+          expect(render_last_line(source).gsub(/<!-- .*? -->/, '')).to eq(html), source
+        end
+      end
+
+      it "is a syntax error when it isn't finished (#{name})" do
+        allow(ActionView::Base).to receive(:annotate_rendered_view_with_filenames).and_return(annotate)
+        unfinished.each { |source| expect { render_last_line(source) }.to raise_error(ActionView::SyntaxErrorInTemplate), source }
+      end
+    end
+
+    it 'is a syntax error when a stray `end` and an open block cancel each other out' do
+      ["b post\nend\n[1].each do |x|\n  b x", "b post\nend\nif post\n  b post", "end\ndef other\n  b post"].each do |source|
+        expect { render_last_line(source) }.to raise_error(ActionView::SyntaxErrorInTemplate), source
+        expect { render_last_line("#{source}\nend") }.to raise_error(ActionView::SyntaxErrorInTemplate), source
+      end
+    end
+
+    it 'ends there in the closure fallback too' do
+      allow(Ruby2html::RailsComponents::TemplateCompiler).to receive(:compile).and_return(nil)
+      whole.except("b post\n=begin\nend\n=end").each { |source, html| expect(render_last_line(source)).to eq(html), source }
+      unfinished.each { |source| expect { render_last_line(source) }.to raise_error(ActionView::SyntaxErrorInTemplate), source }
+    end
+
+    it 'keeps the partial it renders a dependency' do
+      compiled = described_class.call(ActionView::Template.new('', 'x', described_class, locals: ['post'], format: :html), "render 'spec/form', post:")
+      expect(ActionView::RenderParser.new('spec/show', compiled).render_calls).to eq(['spec/_form']) if defined?(ActionView::RenderParser.new)
+    end
+  end
+
   context 'with annotate_rendered_view_with_filenames' do
     around do |example|
       previous = ActionView::Base.annotate_rendered_view_with_filenames

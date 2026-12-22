@@ -9,9 +9,16 @@ module Ruby2html
     end
 
     def html(context, &block)
-      output = Ruby2html::Render.new(context, &block).render
+      renderer = nil
+      bridge = RailsComponents::OutputBridge.claim(context) do |view|
+        renderer = Ruby2html::Render.new(view, &block)
+        RailsComponents::OutputBridge.open(view, renderer)
+      end
+      output = RailsComponents::OutputBridge.result(bridge, renderer)
       # Render#render already returns a SafeBuffer under Rails; avoid copying it.
       output.html_safe? ? output : output.html_safe
+    ensure
+      bridge&.close
     end
   end
 end

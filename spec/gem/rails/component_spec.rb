@@ -123,4 +123,37 @@ RSpec.describe Ruby2html::Component do
     fibers.each(&:resume)
     expect(fibers.reverse.map(&:resume)).to eq(['<h1>b</h1><p>b</p>', '<h1>a</h1><p>a</p>'])
   end
+
+  it 'has capture, content_for and provide as methods' do
+    stub_const('PageComponent', Class.new(described_class) do
+      def view_template
+        content_for(:side) { b 'side' }
+        provide :title, '<T>'
+        captured = capture { i 'x' }
+        div { plain captured }
+        p content_for(:title)
+      end
+    end)
+    expect(view.render(PageComponent.new)).to eq('<div><i>x</i></div><p>&lt;T&gt;</p>')
+    expect(view.content_for(:side)).to eq('<b>side</b>')
+  end
+
+  it 'yields to the block given from ERB, with arguments too' do
+    stub_const('ListComponent', Class.new(described_class) do
+      def view_template = ul { block_given? ? %w[a b].each { |item| li { yield item } } : li('none') }
+    end)
+    erb = '<%= render(ListComponent.new) do |item| %><b><%= item %></b><% end %><%= render ListComponent.new %>'
+    expect(ApplicationController.render(inline: erb)).to eq('<ul><li><b>a</b></li><li><b>b</b></li></ul><ul><li>none</li></ul>')
+  end
+
+  it 'asks render? with the helpers at hand' do
+    stub_const('GuardedComponent', Class.new(described_class) do
+      def render? = helpers.content_for?(:guard)
+      def view_template = b('x')
+    end)
+    expect(view.render(GuardedComponent.new)).to eq('')
+    view.content_for(:guard, 'y')
+    expect(view.render(GuardedComponent.new)).to eq('<b>x</b>')
+    expect(render_source('div { render GuardedComponent.new }')).to eq('<div></div>')
+  end
 end

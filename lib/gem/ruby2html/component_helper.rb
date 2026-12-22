@@ -18,11 +18,13 @@ module Ruby2html
       previous_renderer = @__r2h
       renderer = Ruby2html::Render.new(self, &block)
       @__r2h = renderer
-      output = renderer.render
+      bridge = RailsComponents::OutputBridge.open(self, renderer)
+      output = RailsComponents::OutputBridge.result(bridge, renderer)
       # Render#render already returns a SafeBuffer under Rails; avoid copying it.
       output.html_safe? ? output : output.html_safe
     ensure
       @__r2h = previous_renderer
+      bridge&.close
     end
 
     # The renderer currently rendering this object, or nil.

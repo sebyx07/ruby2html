@@ -49,4 +49,24 @@ RSpec.describe 'ViewComponent integration' do
     end)
     expect(view.render(OuterComponent.new)).to eq('<div><h1>Third component</h1><div>Item value: Hello, World!</div></div>')
   end
+
+  # A ViewComponent has Rails' helpers, but not those of the app.
+  it 'gives a Ruby2html::Component inside one the view as its helpers, with or without a block' do
+    view.define_singleton_method(:app_helper) { 'app' }
+    stub_const('LeafComponent', Class.new(Ruby2html::Component) do
+      def view_template = b { plain helpers.app_helper; content }
+    end)
+    stub_const('InnerComponent', Class.new(Ruby2html::Component) do
+      def view_template = div { plain helpers.app_helper; plain helpers.content_tag(:p) { render(LeafComponent.new) { content } }; form_with(url: '/') { |f| f.label :q } }
+    end)
+    body = "render InnerComponent.new\nrender(InnerComponent.new) { i 'x' }"
+    stub_const('HtmlOuterComponent', Class.new(ApplicationComponent) { class_eval("def call = html { #{body} }", __FILE__, __LINE__) })
+    stub_const('SidecarOuterComponent', Class.new(ApplicationComponent) { rb_template body })
+    stub_const('DirectOuterComponent', Class.new(ViewComponent::Base) do
+      def call = InnerComponent.new.render_in(self) + InnerComponent.new.render_in(self) { '<i>x</i>'.html_safe }
+    end)
+    form = '<form action="/" accept-charset="UTF-8" method="post"><label for="q">Q</label></form>'
+    expected = ['', '<i>x</i>'].map { |content| "<div>app<p><b>app#{content}</b></p>#{form}</div>" }.join
+    [HtmlOuterComponent, SidecarOuterComponent, DirectOuterComponent].each { |outer| expect(view.render(outer.new)).to eq(expected), outer.name }
+  end
 end
