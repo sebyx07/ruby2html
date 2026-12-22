@@ -29,5 +29,5 @@ form_with(model: <%= model_resource_name %>) do |form|
   end
 
 <% end -%>
-  div { form.submit }
+  div { form.<%= submit_method %> }
 end

@@ -219,8 +219,9 @@ LinterSpecHelper.describe Ruby2html::Linter::Command do
 
   describe 'formats' do
     it 'prints a file name that the locale left in another encoding' do
+      write('é.html.rb' => "t('é')")
+      skip 'this Ruby finds no file by such a name' unless File.exist?('é.html.rb'.b) # JRuby 10.0
       %w[text json github].each do |format|
-        write('é.html.rb' => "t('é')")
         expect(run('é.html.rb'.b, '--format', format)).to eq(1)
         expect(stdout.string).to include('é.html.rb', "t('é')")
       end

@@ -418,7 +418,8 @@ RSpec.describe Ruby2html::Converter do
     end
 
     it 'can be long, and nested deeply' do
-      source = '<div>' * 300 + '<p>x</p>' * 3000 + '</div>' * 300
+      depth = RUBY_ENGINE == 'ruby' ? 300 : 100 # the stack of a JVM thread is smaller
+      source = '<div>' * depth + '<p>x</p>' * 3000 + '</div>' * depth
       expect(render(source)).to eq(source)
     end
   end

@@ -25,6 +25,11 @@ module Ruby2html
       end
 
       private
+        # What Rails' own form ends with: 8.2 writes a <button>.
+        def submit_method
+          Rails.gem_version >= Gem::Version.new('8.2.0.alpha') ? 'button' : 'submit'
+        end
+
         def view_path(*file)
           File.join('app/views', controller_file_path, *file)
         end
