@@ -16,7 +16,7 @@ bundle exec rubocop
 
 `bin/check` runs the whole pre-PR gate in one command (`bin/check fast` for the inner loop: compile, RuboCop, `spec/gem`); `bin/check --help` lists what each mode covers and what only CI runs.
 
-`lefthook` (installed via the bundle) autocorrects staged Ruby files with RuboCop on commit once enabled with `bundle exec lefthook install`.
+There are no git hooks. `bundle exec rubocop -a <file>` fixes style.
 
 ## Where things are
 

@@ -65,7 +65,7 @@ review:
   depth: inline
   profile: chill
   request_changes: true
-  approval: false
+  approval: true
   high_level_summary: true
   learnings: false
   chat_auto_reply: true

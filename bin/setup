@@ -3,7 +3,7 @@
 
 # Sets up (or updates) a development checkout. Idempotent: run it any time,
 # e.g. after pulling. Steps: toolchain (mise), gems, bundler-audit (bin/check
-# audits Gemfile.lock with it), C extension, demo app database, git hooks.
+# audits Gemfile.lock with it), C extension, demo app database.
 #
 #   bin/setup            # everything
 #   bin/setup --skip-db  # gem work only (no Rails database)
@@ -72,14 +72,6 @@ FileUtils.chdir APP_ROOT do
     step 'Preparing the demo app database' do
       system!('bin/rails db:prepare')
       system!('bin/rails log:clear tmp:clear')
-    end
-  end
-
-  step 'Installing git hooks (lefthook)' do
-    if File.directory?('.git') || File.file?('.git')
-      system!('bundle exec lefthook install')
-    else
-      puts 'Not a git checkout: skipped'
     end
   end
 

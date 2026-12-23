@@ -54,7 +54,7 @@ Supported: every maintained CRuby from the gemspec floor up, JRuby, TruffleRuby,
 
 | Task | Command |
 |---|---|
-| Install | `bin/setup`: mise toolchain, gems, `bundler-audit`, C extension, demo database, lefthook. Idempotent. `--skip-db` for gem-only work |
+| Install | `bin/setup`: mise toolchain, gems, `bundler-audit`, C extension, demo database. Idempotent. `--skip-db` for gem-only work |
 | Pre-PR gate | `bin/check`: repo guards, `bundle-audit` on `Gemfile.lock`, `rake compile`, RuboCop, full RSpec, Brakeman, `rake smoke`, in parallel. A failing step prints its log and rerun command; `--verbose` streams all. CI's `check` job runs this same script |
 | Inner loop | `bin/check fast`: repo guards, compile, RuboCop, `spec/gem` (seconds) |
 | Compile | `bundle exec rake compile`; `RUBY2HTML_NO_SIMD=1` for the scalar escape path; strict, clang and sanitizer builds: `bin/build-ext --help` |
@@ -90,7 +90,7 @@ CI also runs what `bin/check --help` lists as CI-only, so green here can be red 
 - Match nearby code. Ruby: rubocop-rails_config, single quotes, `# frozen_string_literal: true`, nested modules, Rails-style indented `private`. C: gnu99, no warnings under `-Wall -Wextra`.
 - Test first; a renderer rule gets a spec that runs on both implementations.
 - User-visible change: `docs/changelog/unreleased.md`, and `llms.txt` when DSL behavior changes (the one user reference; nothing else to sync).
-- lefthook (from `bin/setup`): RuboCop autocorrect on commit, `rake spec:gem` on push. The gate is `bin/check` and CI.
+- No git hooks. The gate is `bin/check` and CI.
 
 ## Pull requests
 
