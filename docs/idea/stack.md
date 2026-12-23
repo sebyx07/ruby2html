@@ -19,7 +19,7 @@
 - **Lint and security:** RuboCop (rubocop-rails_config), Brakeman on the demo app, `bundle-audit`
   and `bin/audit-advisories` on dependencies; actionlint and zizmor on workflows in CI.
 - **Toolchain:** the dev Ruby is `.ruby-version`, the single pin (`mise.toml` reads it);
-  `bin/setup` installs everything. lefthook runs RuboCop on commit.
+  `bin/setup` installs everything.
 - **Gate:** `bin/check` locally (exit 75 means the environment is missing, not that a check
   failed) and the aggregate `CI OK` job of `.github/workflows/ci.yml`, which runs the same
   `bin/check` plus the Ruby and Rails matrices, other platforms and engines.

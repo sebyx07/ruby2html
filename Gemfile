@@ -33,8 +33,6 @@ gem 'rspec-rails', '~> 8.0'
 
 gem 'capybara', '~> 3.40'
 
-gem 'lefthook', '~> 2.3'
-
 gem 'faker', '~> 3.8'
 
 gem 'slim-rails', '~> 4.0'

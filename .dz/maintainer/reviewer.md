@@ -93,7 +93,7 @@ playground in `site/`. Specs: RSpec under `spec/gem/` (both implementations in o
 ## Never flag
 
 - Rubocop-owned style (rubocop-rails_config, single quotes, `# frozen_string_literal: true`,
-  Rails-style indented `private`); lefthook and CI autocorrect it.
+  Rails-style indented `private`); CI checks it.
 - Tag names winning over same-named component methods inside `ComponentHelper#html` blocks and
   the closure fallback (`header` renders `<header>`): documented behaviour.
 - Renderer `method_missing` forwarding only public context methods and not appending their

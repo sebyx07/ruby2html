@@ -8,8 +8,8 @@ require 'tmpdir'
 RSpec.describe 'bin/setup' do
   # The script runs as a subprocess with a PATH that contains only stub
   # executables. Each stub appends its command line to a shared log and exits
-  # 0, so no real mise, bundler, rake or lefthook work happens and .git is
-  # never touched; --skip-db keeps the Rails database step out of the picture.
+  # 0, so no real mise, bundler or rake work happens;
+  # --skip-db keeps the Rails database step out of the picture.
   # `mise exec -- ruby ...` really runs Ruby, marked in the environment as the
   # one mise resolved, and every stub logs that mark.
   def run_setup(*stub_names)
@@ -56,8 +56,7 @@ RSpec.describe 'bin/setup' do
     expect(calls.drop(3)).to eq([
       '[mise] bundle check',
       '[mise] bundle-audit version',
-      '[mise] bundle exec rake compile',
-      '[mise] bundle exec lefthook install'
+      '[mise] bundle exec rake compile'
     ])
     expect(stdout.scan('== Installing the toolchain').size).to eq(1)
     expect(stdout).to include(RbConfig.ruby)
