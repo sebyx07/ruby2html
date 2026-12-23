@@ -10,7 +10,7 @@ source 'https://rubygems.org'
 gem 'rake', '>= 13.0'
 gem 'rake-compiler', '~> 1.2', require: false
 # fast_rspec needs Ruby 3.2; the gem itself still supports 3.1.
-RUBY_VERSION < '3.2' ? gem('rspec', '~> 3.13') : gem('fast_rspec', '~> 1.0')
+RUBY_VERSION < '3.2' ? gem('rspec', '~> 3.13') : gem('fast_rspec', github: 'developerz-ai/fast_rspec', branch: 'fix/first-switches', glob: 'apps/fast-rspec/*.gemspec')
 # For ActiveSupport::SafeBuffer / #html_safe in the render specs (pure Ruby).
 gem 'activesupport', '>= 7.1'
 gem 'htmlbeautifier', '>= 1.4'
