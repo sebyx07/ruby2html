@@ -105,7 +105,7 @@ Hand maintenance is limited to owner decisions: breaking changes, major releases
 
 | What | How |
 |---|---|
-| Maintainer agent | developerz.ai, policy in `.dz/` (`.dz/README.md`): triages issues, reviews every PR, merges on a green `CI OK`, runs the scheduled checkups in `.dz/schedules/`. Outside changes to `.github/`, `bin/`, release tasks, the gemspec or `VERSION` stay with the owner |
+| Maintainer agent | developerz.ai, policy in `.dz/` (`.dz/README.md`): triages issues, reviews every PR, merges its own and the dependency bots' on a green `CI OK` (a person merges the rest), runs the scheduled checkups in `.dz/schedules/`. Outside changes to `.github/`, `bin/`, release tasks, the gemspec or `VERSION` stay with the owner |
 | CI | `.github/workflows/ci.yml`, aggregate `CI OK`. Dependency audits: `bundle-audit` on the committed root `Gemfile.lock` (jobs `audit` and `check`), and `bin/audit-advisories` on the set each unlocked matrix gemfile (`gemfiles/*.gemfile`) resolves, riding on `rake compile` and the spec tasks. Jobs and rules: `.github/CLAUDE.md` |
 | Dependencies | Dependabot: weekly, grouped, 14-day cooldown in every ecosystem; the maintainer agent is the only merger (no auto-merge workflow) |
 | Releases | Merging a `version.rb` bump to `main` publishes both gems (C extension and `-java`) through RubyGems trusted publishing, then tags. Steps: `docs/release.md`, skill `release` |
