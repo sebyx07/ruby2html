@@ -118,5 +118,5 @@ Hand maintenance is limited to owner decisions: breaking changes, major releases
 | Agents (`.claude/agents/`) | `perf-reviewer`, `xss-auditor`: fresh-context review of hot-path or escaping changes; they report, they do not edit |
 | Commands (`.claude/commands/`) | `/planx` (a plan under `docs/plans/`; not for a one-file fix), `/feature` (one change to merged), `/bug-sweep` (one area, a failing spec per defect) |
 | `.claude/settings.json` | `bypassPermissions` and nothing else |
-| `.mcp.json` | `codegraph`, `sentry-mcp`, `developerz`; secrets come from the environment (`.env.example`), stdio packages are pinned to an exact version |
+| `.mcp.json` | `ulsp`, `sentry-mcp`, `developerz`; secrets come from the environment (`.env.example`), stdio packages are pinned to an exact version |
 | `bin/repo-guards` | Fails on CI and `bin/check` drift, invisible characters or HTML comments in agent-read files, a rerouted API or auto-started MCP servers in settings, this file reaching 12,000 chars, `AGENTS.md` not being a symlink |
