@@ -46,5 +46,5 @@ By contributing you agree your contributions are licensed under the MIT License.
 
 ## How PRs get merged
 
-This repo is maintained by [developerz.ai](https://developerz.ai). Its agent reviews every PR, may request changes, and merges every PR (contributors, members, bots) once you mark it ready for review and the `CI OK` check passes; keep it a draft until then (policy: `.dz/maintainer/maintainer.yml`). Commit with an email linked to your GitHub account. Changes to CI, release or publishing automation (`.github/`, `bin/`, the gemspec, `Ruby2html::VERSION`) are made by the owner only.
+This repo is maintained by [developerz.ai](https://developerz.ai). Its agent reviews every PR, may ask for changes, and a maintainer merges it once you mark it ready for review, the `CI OK` check passes and every comment is resolved; keep it a draft until then. The agent merges only its own and the dependency bots' PRs (policy: `.dz/maintainer/maintainer.yml`). Commit with an email linked to your GitHub account. Changes to CI, release or publishing automation (`.github/`, `bin/`, the gemspec, `Ruby2html::VERSION`) are made by the owner only.
 
