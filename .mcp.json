@@ -9,15 +9,10 @@
         "SENTRY_HOST": "${SENTRY_HOST}"
       }
     },
-    "codegraph": {
+    "ulsp": {
       "type": "stdio",
-      "command": "codegraph",
-      "args": ["serve", "--mcp"],
-      "env": {
-        "DO_NOT_TRACK": "1",
-        "CODEGRAPH_TELEMETRY": "0",
-        "CODEGRAPH_NO_UPDATE_CHECK": "1"
-      }
+      "command": "ulsp",
+      "args": ["serve", "--mcp"]
     },
     "developerz": {
       "type": "http",
