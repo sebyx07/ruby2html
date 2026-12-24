@@ -29,11 +29,9 @@ gem 'pry-rails', '~> 0.3.11'
 
 gem 'view_component', '~> 4.0'
 
-gem 'rspec-rails', '~> 8.0'
+gem 'fast_rspec', '~> 1.0'
 
 gem 'capybara', '~> 3.40'
-
-gem 'faker', '~> 3.8'
 
 gem 'slim-rails', '~> 4.0'
 

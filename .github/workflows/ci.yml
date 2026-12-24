@@ -237,7 +237,7 @@ jobs:
       # The audit of the resolved set rides on it.
       - run: bundle exec rake compile
       - name: Resolved versions
-        run: grep -E '^    (rails|view_component|phlex-rails|rspec-rails|sqlite3|activerecord-jdbcsqlite3-adapter) \(' "$BUNDLE_GEMFILE.lock"
+        run: grep -E '^    (rails|view_component|phlex-rails|fast_rspec|sqlite3|activerecord-jdbcsqlite3-adapter) \(' "$BUNDLE_GEMFILE.lock"
       - name: RSpec (integration specs)
         run: bundle exec rspec spec/features spec/gem/rails
       # The renderer JRuby and TruffleRuby use, behind the same Rails helpers and handler.
